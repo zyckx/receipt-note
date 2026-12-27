@@ -269,10 +269,16 @@ QPainterPath edge(int skin, QSizeF size, bool top) {
 } // namespace
 
 QFont Paper::typeface(int skin, int px, const QString &language, bool display) {
-    if (display && skin == 3) {
+    if (display && (skin == 3 || skin == Handheld)) {
         const QString variant = language == "ja" ? "ja" : language == "zh-TW" ? "zh_tw" : "zh_hans";
         return fontAt(embeddedFont("fusion-pixel-12px-proportional-" + variant + ".otf"), px, .9);
     }
+    if (display && skin == Typewriter) {
+        auto font = fontAt("Courier New", px, .45);
+        font.setFamilies({"Courier New", embeddedFont("receipt-typewriter-cjk.otf")});
+        return font;
+    }
+    skin = paperSkin(skin);
     const auto spacing = display ? std::array{.05, .4, .1, 0.} : std::array{.65, .85, .7, 1.25};
     QFont font = fontAt(language == "ja"      ? "Yu Gothic UI"
                         : language == "zh-TW" ? "Microsoft JhengHei UI"
@@ -283,15 +289,18 @@ QFont Paper::typeface(int skin, int px, const QString &language, bool display) {
 }
 
 int Paper::width(int skin, const QString &size) {
+    skin = paperSkin(skin);
     return qRound(stocks[skin].width * art[skin].scale()) + Model::paperWidth(size) - Model::paperWidth("s");
 }
 
 QPainterPath Paper::tornTop(int skin, QSizeF size) {
+    skin = paperSkin(skin);
     const qreal k = art[skin].scale();
     return QTransform::fromScale(k, k).map(edge(skin, size / k, true));
 }
 
 void Paper::shadow(QPainter &p, QSizeF size, int skin) {
+    skin = paperSkin(skin);
     p.save();
     p.setPen(Qt::NoPen);
     const qreal w = size.width(), h = size.height();
@@ -355,7 +364,7 @@ void Paper::sample(QPainter &p, QRectF box, const QString &id, int skin) {
 
 QPixmap Paper::render(const QJsonObject &note, int next, qreal dpr, QList<QRect> *checks, int scroll,
                       int *maxScroll, int maxHeight) {
-    const int skin = note.value("skin").toInt();
+    const int skin = paperSkin(note.value("skin").toInt());
     const auto &s = stocks[skin];
     const int index = themeIndex(note.value("paper").toString());
     const auto &theme = themes[index];

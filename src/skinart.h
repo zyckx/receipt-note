@@ -2,8 +2,9 @@
 #include <QRect>
 #include <array>
 
-// Source coordinates on the approved renders. All live controls and the preview
-// use this same mapping. Only the unoccupied bands grow for wider paper.
+// The original four shells use source pixels. Drawn shells use logical pixels.
+enum PrinterSkin { Radio = 4, Handheld, Field, Typewriter };
+
 struct SkinArt {
     static constexpr int rowHeight = 105;
     static constexpr int canvasHeight = 278;
@@ -12,13 +13,15 @@ struct SkinArt {
     QRect blade;
     int paperY, splitHeader, splitKeys;
     int radius, capRadius;
+    // 0 anchors to the left, 1 follows the centre, 2 follows the right edge.
+    std::array<int, 7> anchors{0, 0, 0, 0, 2, 2, 2};
     qreal scale() const { return 334. / shell.width(); }
     QRectF map(QRect r, int extra = 0) const {
         const auto k = scale();
         return {12 + (r.x() - shell.x()) * k + extra, 10 + (r.y() - shell.y()) * k, r.width() * k,
                 r.height() * k};
     }
-    QRectF cap(int i, int width) const { return map(key[i], i >= 4 ? width - 334 : 0); }
+    QRectF cap(int i, int width) const { return map(key[i], anchors[i] * (width - 334) / 2); }
     QRect entry(int width) const { return map(editor).toRect().adjusted(0, 0, width - 334, 0); }
     int paperTop() const { return qRound(10 + (paperY - shell.y()) * scale()); }
 };
@@ -90,4 +93,25 @@ inline constexpr SkinArt art[] = {{{71, 103, 981, 699},
                                    486,
                                    675,
                                    41,
-                                   12}};
+                                   12},
+                                  {{0, 0, 334, 242}, {18, 51, 202, 119}, {}, {29, 62, 180, 98},
+                                   {{{235, 61, 34, 33}, {281, 61, 34, 33}, {235, 106, 34, 33},
+                                     {281, 106, 34, 33}, {233, 153, 84, 41}, {247, 19, 21, 21}, {280, 19, 21, 21}}},
+                                   {21, 207, 28, 18}, 222, 0, 0, 0, 9, {2, 2, 2, 2, 2, 2, 2}},
+                                  {{0, 0, 334, 244}, {63, 35, 208, 123}, {}, {76, 48, 182, 97},
+                                   {{{17, 56, 33, 33}, {12, 102, 33, 33}, {284, 65, 33, 33},
+                                     {289, 111, 33, 33}, {109, 166, 116, 35}, {61, 170, 26, 22}, {247, 170, 26, 22}}},
+                                   {29, 210, 26, 16}, 224, 0, 0, 0, 17, {0, 0, 2, 2, 1, 0, 2}},
+                                  {{0, 0, 334, 249}, {69, 48, 245, 114}, {}, {81, 58, 221, 94},
+                                   {{{19, 45, 34, 31}, {19, 86, 34, 31}, {19, 127, 34, 31},
+                                     {19, 168, 34, 31}, {176, 171, 132, 32}, {76, 174, 26, 26}, {116, 174, 26, 26}}},
+                                   {18, 214, 34, 18}, 229, 0, 0, 0, 4, {0, 0, 0, 0, 2, 0, 0}},
+                                  {{0, 0, 334, 250}, {40, 4, 254, 114}, {}, {54, 13, 226, 92},
+                                   {{{41, 140, 34, 34}, {89, 140, 34, 34}, {211, 140, 34, 34},
+                                     {259, 140, 34, 34}, {66, 181, 202, 29}, {10, 73, 21, 21}, {303, 73, 21, 21}}},
+                                   {22, 217, 28, 16}, 231, 0, 0, 0, 8, {0, 0, 2, 2, 1, 0, 2}}};
+
+inline constexpr int skinCount = std::size(art);
+inline constexpr int paperSkin(int skin) {
+    return skin < Radio ? skin : std::array{1, 2, 0, 1}[skin - Radio];
+}

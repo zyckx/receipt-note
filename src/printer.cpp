@@ -33,6 +33,8 @@ class Key : public QAbstractButton {
     }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
+        const auto &s = skinAt(theme);
+        const QColor ink = compact && theme == Typewriter ? s.accentText : s.ink;
         if (!isEnabled() && objectName() != "cutter")
             p.setOpacity(.76);
         if (objectName() == "cutter") {
@@ -45,12 +47,12 @@ class Key : public QAbstractButton {
                 p.translate(width(), 0);
                 p.scale(-1, 1);
             }
-            symbol(iconName, skinAt(theme).ink).paint(&p, rect().adjusted(6, 6, -6, -6));
+            symbol(iconName, ink).paint(&p, rect().adjusted(6, 6, -6, -6));
         } else {
             drawKey(p, faceRect, theme, slot, iconName, text(), isDown(), underMouse());
         }
         if (hasFocus() && testAttribute(Qt::WA_KeyboardFocusChange)) {
-            p.setPen(QPen(skinAt(theme).ink, 1, Qt::DotLine));
+            p.setPen(QPen(ink, 1, Qt::DotLine));
             p.setBrush(Qt::NoBrush);
             p.drawRoundedRect(rect().adjusted(2, 2, -3, -3), 4, 4);
         }
@@ -75,7 +77,7 @@ class ReceiptEntry final : public QPlainTextEdit {
             return !s.isEmpty() && QStringLiteral("□☐☑○◉").contains(s.front());
         }
         void highlightBlock(const QString &text) override {
-            if (skin == 3)
+            if (skin == 3 || skin == Handheld)
                 return;
             QTextCharFormat ink;
             ink.setTextOutline(
@@ -87,7 +89,7 @@ class ReceiptEntry final : public QPlainTextEdit {
             mark.setFontFamilies({"Segoe UI Symbol"});
             mark.setForeground(Qt::transparent);
             mark.setFontLetterSpacingType(QFont::AbsoluteSpacing);
-            mark.setFontLetterSpacing(std::array{4.8, 4., 5.5}[skin]);
+            mark.setFontLetterSpacing(std::array{4.8, 4., 5.5}[paperSkin(skin)]);
             setFormat(0, 1, mark);
         }
     };
@@ -101,7 +103,7 @@ class ReceiptEntry final : public QPlainTextEdit {
             return;
         marks->skin = skin;
         displayLanguage = language;
-        setFont(Paper::typeface(skin, std::array{16, 14, 16, 15}[skin], language, true));
+        setFont(Paper::typeface(skin, skin >= Radio ? 15 : std::array{16, 14, 16, 15}[skin], language, true));
         if (skin == 3) {
             auto *glow = new QGraphicsDropShadowEffect;
             glow->setOffset(0, 0);
@@ -114,6 +116,8 @@ class ReceiptEntry final : public QPlainTextEdit {
     }
     void paintEvent(QPaintEvent *e) override {
         QPlainTextEdit::paintEvent(e);
+        if (marks->skin == Handheld)
+            return;
         QPainter p(viewport());
         if (marks->skin == 3) {
             // Only the lit pixels should contribute to the amber glow.
@@ -789,7 +793,7 @@ void Printer::paintEvent(QPaintEvent *) {
     double h = paper.deviceIndependentSize().height(), pw = paper.deviceIndependentSize().width();
     const int ms = frame.currentTime();
     p.translate(paperStart);
-    const int lip = std::array{5, 7, 4, 10}[skin];
+    const int lip = skin >= Radio ? 5 : std::array{5, 7, 4, 10}[skin];
     qreal lift = 0;
     if (motion == Feed || motion == RetractEdit || motion == RetractVoid) {
         const bool feeding = motion == Feed;

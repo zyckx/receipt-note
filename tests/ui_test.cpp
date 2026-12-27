@@ -106,7 +106,7 @@ static int checkChoices(Model &model, const QString &file) {
         WAIT(!QApplication::activePopupWidget() && field(key)->currentData().toString() == value);
         return 0;
     };
-    for (int skin = 0; skin < 4; ++skin) {
+    for (int skin = 0; skin < skinCount; ++skin) {
         if (skin)
             CHECK(click(panel, QString("skin-%1").arg(skin)));
         QTest::qWait(100);
@@ -220,6 +220,8 @@ static int checkChoices(Model &model, const QString &file) {
     QFile geometry(out.filePath("geometry.json"));
     CHECK(geometry.open(QIODevice::WriteOnly) && geometry.write(QJsonDocument(records).toJson()) > 0);
 
+    CHECK(click(panel, "skin-3"));
+    WAIT(model.settings()["skin"] == 3);
     panel->move(panel->x(), area.bottom() + 1 - panel->height());
     auto *sticker = field("flower");
     CHECK(sticker);
@@ -299,7 +301,7 @@ static int checkPaper(QJsonObject ticket, const QDir &screens) {
     CHECK(!ticket.contains("skin") && !ticket.value("date").toBool() && ticket.value("barcode").toBool());
     QList<QRect> checks;
     int range = 0;
-    for (int skin = 0; skin < 4; ++skin) {
+    for (int skin = 0; skin < skinCount; ++skin) {
         ticket["skin"] = skin;
         int width = 0;
         for (const QString size : {"s", "m", "l"}) {
@@ -320,12 +322,13 @@ static int checkPaper(QJsonObject ticket, const QDir &screens) {
                         teeth += opaque && !inside;
                         inside = opaque;
                     }
-                    CHECK(teeth == std::array{36, 29, 30, 28}[skin]);
+                    CHECK(teeth == std::array{36, 29, 30, 28}[paperSkin(skin)]);
                 }
             }
             width = bounds.width();
         }
     }
+    ticket["skin"] = 3;
     ticket["size"] = "s";
     auto themed = ticket;
     themed["skin"] = 0;
@@ -435,7 +438,7 @@ static int timeMotion(Model &model, const QString &file, const QString &sample) 
                     ticks);
     });
     std::printf("refresh %.2f Hz, DPR %.2f\n", p.screen()->refreshRate(), p.devicePixelRatioF());
-    for (int skin : {0, 1, 2, 3}) {
+    for (int skin = 0; skin < skinCount; ++skin) {
         p.dispatch("setting", {{"key", "skin"}, {"value", skin}});
         p.findChild<QPlainTextEdit *>("entry")->setPlainText(sample);
         QTest::qWait(50);
@@ -659,6 +662,41 @@ static int checkMotion(Model &model, const QString &file, const QString &sample,
     return 0;
 }
 
+static int checkSkinActions(Model model, const QString &file, const QString &sample, const QDir &screens) {
+    Printer printer(model, file);
+    printer.openPrinter();
+    auto *entry = printer.findChild<QPlainTextEdit *>("entry");
+    auto *fx = printer.findChild<QVariantAnimation *>("printerMotion");
+    CHECK(entry && fx);
+    auto finish = [&] { fx->setCurrentTime(fx->duration()); };
+    for (int skin = Radio; skin < skinCount; ++skin) {
+        printer.dispatch("setting", {{"key", "skin"}, {"value", skin}});
+        const int id = model.state["next"].toInt();
+        entry->setPlainText(sample);
+        CHECK(click(&printer, "print") && model.pending()["text"] == sample);
+        finish();
+        CHECK(click(&printer, "cutNow"));
+        finish(); // Sweep
+        finish(); // Drop
+        const auto note = model.note(id);
+        CHECK(model.pending().isEmpty() && model.state["next"] == id + 1 && note["id"] == id);
+        auto *window = visibleWindow(QString("note-%1").arg(id));
+        CHECK(window && Model::toText(note["lines"].toArray()) == sample);
+
+        QTest::mouseClick(window, Qt::RightButton);
+        CHECK(click(window, "edit"));
+        WAIT(model.pending()["sourceId"] == id && entry->toPlainText() == sample);
+        const auto *cancel = button(&printer, "void");
+        const auto *print = button(&printer, "print");
+        CHECK(cancel && print && !cancel->geometry().intersects(print->geometry()));
+        CHECK(printer.grab().save(screens.filePath(QString("editing-%1.png").arg(skin + 1))));
+        entry->setPlainText("取消修改");
+        CHECK(click(&printer, "void") && model.pending().isEmpty() && model.note(id) == note);
+        CHECK(entry->toPlainText().isEmpty() && model.state["next"] == id + 1);
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     QApplication::setEffectEnabled(Qt::UI_AnimateCombo, false);
@@ -688,6 +726,7 @@ int main(int argc, char **argv) {
     CHECK(checkMotion(demo, temp.filePath("motion.json"), sample, app.arguments().contains("--motion")) == 0);
     if (app.arguments().contains("--motion"))
         return 0;
+    CHECK(checkSkinActions(model, temp.filePath("skins.json"), sample, screens) == 0);
     {
         Printer printer(model, file);
         printer.openPrinter();
@@ -699,8 +738,32 @@ int main(int argc, char **argv) {
         entry->setPlainText(sample);
         entry->clearFocus();
         QList<QImage> versions;
-        int widths[4]{};
-        for (int skin : {1, 2, 3, 0}) {
+        int widths[skinCount]{};
+        QList<int> order;
+        for (int i = 1; i <= skinCount; ++i)
+            order.append(i % skinCount);
+        QList<QList<QPoint>> layouts;
+        auto checkLayout = [&](int skin) {
+            QList<QRect> occupied{entry->geometry()};
+            CHECK(printer.rect().contains(entry->geometry()));
+            QList<QPoint> positions;
+            for (const auto *name :
+                 {"settings", "list", "archive", "stack", "print", "minus", "power", "cutter"}) {
+                const auto *key = button(&printer, name);
+                CHECK(key && !key->size().isEmpty() && printer.rect().contains(key->geometry()));
+                for (const auto &other : occupied)
+                    CHECK(!other.intersects(key->geometry()));
+                occupied.append(key->geometry());
+                if (positions.size() < 5)
+                    positions.append(key->geometry().center() - entry->geometry().center());
+            }
+            if (skin >= Radio) {
+                CHECK(!layouts.contains(positions));
+                layouts.append(positions);
+            }
+            return 0;
+        };
+        for (const int skin : order) {
             CHECK(click(&printer, "settings"));
             WAIT(visibleWindow("settings-panel") != nullptr);
             auto *settings = visibleWindow("settings-panel");
@@ -714,7 +777,7 @@ int main(int argc, char **argv) {
             if (auto *open = visibleWindow("settings-panel"))
                 open->close();
             QTest::qWait(40);
-            CHECK(entry->toPlainText() == sample);
+            CHECK(entry->toPlainText() == sample && checkLayout(skin) == 0);
             Model saved;
             CHECK(saved.load(file) && saved.settings().value("skin").toInt(-1) == skin);
             auto image = printer.grab().toImage();
@@ -742,21 +805,13 @@ int main(int argc, char **argv) {
         const auto smallSize = printer.size();
         for (const QString size : {"m", "l"}) {
             printer.dispatch("setting", {{"key", "size"}, {"value", size}});
-            for (const int skin : {1, 2, 3, 0}) {
+            layouts.clear();
+            for (const int skin : order) {
                 printer.dispatch("setting", {{"key", "skin"}, {"value", skin}});
                 CHECK(model.settings().value("size") == size && model.settings().value("skin") == skin);
                 CHECK(printer.width() > widths[skin] && entry->toPlainText() == sample);
                 widths[skin] = printer.width();
-                QList<QRect> occupied{entry->geometry()};
-                CHECK(printer.rect().contains(entry->geometry()));
-                for (const auto *name :
-                     {"settings", "list", "archive", "stack", "print", "minus", "power", "cutter"}) {
-                    const auto *key = button(&printer, name);
-                    CHECK(key && !key->size().isEmpty() && printer.rect().contains(key->geometry()));
-                    for (const auto &other : occupied)
-                        CHECK(!other.intersects(key->geometry()));
-                    occupied.append(key->geometry());
-                }
+                CHECK(checkLayout(skin) == 0);
                 if (size == "m") {
                     auto clean = printer.grab().toImage();
                     printer.dispatch("setting", {{"key", "body"}, {"value", "mint"}});
@@ -782,7 +837,7 @@ int main(int argc, char **argv) {
         WAIT(visibleWindow("settings-panel") != nullptr);
         QTest::qWait(60);
         auto *panel = visibleWindow("settings-panel");
-        for (const int skin : {1, 2, 3, 0}) {
+        for (const int skin : order) {
             const auto key = QString("skin-%1").arg(skin);
             CHECK(click(panel, key));
             WAIT(model.settings().value("skin") == skin);
@@ -791,6 +846,8 @@ int main(int argc, char **argv) {
             CHECK(button(panel, key) && button(panel, key)->isChecked());
             CHECK(entry->isReadOnly() && entry->toPlainText() == sample);
             CHECK(model.pending() == pending && model.state.value("next") == 1);
+            Model saved;
+            CHECK(saved.load(file) && saved.settings()["skin"] == skin && saved.pending() == pending);
             CHECK(cutter->isVisible() && cutter->isEnabled());
             CHECK(printer.grab().save(screens.filePath(QString("paper-%1.png").arg(skin + 1))));
             if (skin == 3)

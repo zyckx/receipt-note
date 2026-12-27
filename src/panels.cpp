@@ -5,6 +5,7 @@
 #include "themes.h"
 #include <QCheckBox>
 #include <QDialog>
+#include <QGridLayout>
 #include <QLabel>
 #include <QLayout>
 #include <QMessageBox>
@@ -97,7 +98,7 @@ class Panel : public QDialog {
 };
 
 QIcon thumbnail(int skin) {
-    static QIcon preview[4];
+    static QIcon preview[skinCount];
     if (!preview[skin].isNull())
         return preview[skin];
     QPixmap image = machine(skin, 334, 1, 1);
@@ -144,7 +145,7 @@ void Printer::panel(QString mode, int id) {
     p->setFixedSize(global    ? 406
                     : archive ? 366
                               : 347,
-                    qMin(area.height() - 12, global    ? 640
+                    qMin(area.height() - 12, global    ? 728
                                              : archive ? 510
                                                        : 430));
     populate(p);
@@ -279,10 +280,10 @@ void Printer::populate(QWidget *window) {
     } else {
         auto settings = model.settings();
         if (global) {
-            auto *row = new QHBoxLayout;
-            row->setSpacing(6);
-            list->addLayout(row);
-            for (int i = 0; i < 4; ++i) {
+            auto *grid = new QGridLayout;
+            grid->setSpacing(6);
+            list->addLayout(grid);
+            for (int i = 0; i < skinCount; ++i) {
                 auto *btn = new QToolButton;
                 btn->setObjectName("skin-" + QString::number(i));
                 btn->setCheckable(true);
@@ -295,7 +296,7 @@ void Printer::populate(QWidget *window) {
                 btn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
                 btn->setFixedHeight(82);
                 btn->setCursor(Qt::PointingHandCursor);
-                row->addWidget(btn, 1);
+                grid->addWidget(btn, i / 4, i % 4);
                 connect(btn, &QToolButton::clicked, this,
                         [this, i] { dispatch("setting", {{"key", "skin"}, {"value", i}}); });
             }

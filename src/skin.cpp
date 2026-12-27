@@ -5,12 +5,21 @@
 #include <QLinearGradient>
 #include <cmath>
 
+void drawDevice(QPainter &p, int skin, int width, const QColor &body, const QString &serial);
+void drawDeviceKey(QPainter &p, QRectF r, int skin, int slot, const QString &icon, const QString &text,
+                   bool down, bool hover);
+
 const Skin &skinAt(int i) {
     static const Skin skins[] = {
         {"#f8f4ed", "#e5dfd4", "#262524", "#dcdfd8", "#22211f", "#ff641c", "#241b15", "#f5f2eb", "德系工业"},
         {"#fff3dd", "#ecdbbf", "#57351e", "#f6eedf", "#412919", "#c36f50", "#fff0cd", "#faf2e2", "日系文具"},
         {"#fefefe", "#c6c7cb", "#28292c", "#f8f9fa", "#252628", "#343537", "#fcfcfc", "#f9fafb", "银铝极简"},
-        {"#514e4b", "#2a2928", "#e8d8bc", "#1c140d", "#ffbe1d", "#dc841e", "#fff2ca", "#302f2e", "复古电子"}};
+        {"#514e4b", "#2a2928", "#e8d8bc", "#1c140d", "#ffbe1d", "#dc841e", "#fff2ca", "#302f2e", "复古电子"},
+        {"#90c8bb", "#71aaa2", "#224841", "#ebeada", "#263e32", "#b64531", "#fff9ee", "#eff6f2", "海盐电台"},
+        {"#b9adf5", "#9a8acc", "#393355", "#cdeedc", "#173638", "#674db7", "#ffffff", "#f3f1fc", "像素掌机"},
+        {"#efac37", "#d59537", "#352d24", "#dce2ba", "#1c2b20", "#9e4d08", "#ffedca", "#f6f3e9", "户外机能"},
+        {"#923d3d", "#773637", "#452c26", "#fdf6e6", "#352827", "#963736", "#fff7dc", "#f8f2e9", "打字机"}};
+    static_assert(std::size(skins) == skinCount);
     return skins[i];
 }
 
@@ -74,7 +83,10 @@ void shadow(QPainter &p, QRectF r, qreal radius, qreal drop, qreal blur, int opa
 QPixmap machine(int index, int w, int serial, qreal dpr, const QString &body) {
     const auto &a = art[index];
     const QRectF r(12, 10, w, a.shell.height() * a.scale());
-    const auto cacheKey = QString("housing/%1/%2/%3/%4").arg(index).arg(w).arg(dpr).arg(body);
+    auto cacheKey = QString("housing/%1/%2/%3/%4").arg(index).arg(w).arg(dpr).arg(body);
+    const auto id = QString("No.%1").arg(serial, 3, 10, QLatin1Char('0'));
+    if (index >= Radio)
+        cacheKey += id;
     QPixmap result;
     if (!QPixmapCache::find(cacheKey, &result)) {
         result = QPixmap(qRound((w + 24) * dpr), qRound(SkinArt::canvasHeight * dpr));
@@ -82,6 +94,13 @@ QPixmap machine(int index, int w, int serial, qreal dpr, const QString &body) {
         result.fill(Qt::transparent);
         QPainter p(&result);
         p.setRenderHint(QPainter::Antialiasing);
+        if (index >= Radio) {
+            p.translate(r.topLeft());
+            drawDevice(p, index, w, bodyColor(body, skinAt(index).top), id);
+            p.end();
+            QPixmapCache::insert(cacheKey, result);
+            return result;
+        }
         const qreal radius = index == 3 ? 36 : a.radius * a.scale();
         shadow(p, r.adjusted(4, 5, -6, -1), radius, 8, 15, 91);
         shadow(p, r.adjusted(2, 6, -3, -1), radius, 2.5, 6, 98);
@@ -110,9 +129,10 @@ QPixmap machine(int index, int w, int serial, qreal dpr, const QString &body) {
         p.end();
         QPixmapCache::insert(cacheKey, result);
     }
+    if (index >= Radio)
+        return result;
     QPainter p(&result);
     auto box = a.map(a.serial, w - 334);
-    auto id = QString("No.%1").arg(serial, 3, 10, QLatin1Char('0'));
     QPainterPath digits;
     digits.addText(0, 0, face(42, QFont::DemiBold, index == 2 ? "Segoe UI" : "Consolas"), id);
     const auto bounds = digits.boundingRect();
@@ -128,6 +148,8 @@ QPixmap machine(int index, int w, int serial, qreal dpr, const QString &body) {
 
 void drawKey(QPainter &p, QRectF r, int skin, int slot, const QString &icon, const QString &text, bool down,
              bool hover) {
+    if (skin >= Radio)
+        return drawDeviceKey(p, r, skin, slot, icon, text, down, hover);
     const auto &a = art[skin];
     const auto &s = skinAt(skin);
     static const QStringList legends = {"settings", "list", "archive", "stack", "print", "minus", "power"};
@@ -239,6 +261,25 @@ void drawCutter(QPainter &p, QRectF r, int skin, bool down) {
     if (down)
         tab.translate(0, .9);
     shadow(p, tab.adjusted(1, .5, -1, -1), skin == 1 ? 8 : 3, down ? 1 : 3, down ? 2 : 4, 135);
-    p.drawPixmap(tab, caps(skin), QRectF(QPointF(0, 2 * SkinArt::rowHeight), a.blade.size()));
+    if (skin < Radio) {
+        p.drawPixmap(tab, caps(skin), QRectF(QPointF(0, 2 * SkinArt::rowHeight), a.blade.size()));
+    } else {
+        const QColor metal(std::array{0xd6ae6e, 0x8675c0, 0xffb82f, 0xd6b379}[skin - Radio]);
+        QLinearGradient g(tab.topLeft(), tab.bottomLeft());
+        g.setColorAt(0, metal.lighter(155));
+        g.setColorAt(.35, metal.lighter(114));
+        g.setColorAt(.79, metal);
+        g.setColorAt(1, metal.darker(156));
+        p.setPen(QPen(QColor(44, 29, 20, 188), .9));
+        p.setBrush(g);
+        p.drawRoundedRect(tab, skin == Field ? 2 : 6, skin == Field ? 2 : 6);
+        for (int i = -2; i <= 2; ++i) {
+            const auto x = tab.center().x() + i * 3;
+            p.setPen(QPen(metal.darker(165), 1));
+            p.drawLine(QPointF(x, tab.top() + 4), QPointF(x, tab.bottom() - 4));
+            p.setPen(QPen(metal.lighter(153), .8));
+            p.drawLine(QPointF(x + 1, tab.top() + 4), QPointF(x + 1, tab.bottom() - 4));
+        }
+    }
     p.restore();
 }

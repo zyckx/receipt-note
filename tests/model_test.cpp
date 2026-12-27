@@ -1,4 +1,5 @@
 #include "model.h"
+#include "skinart.h"
 #include "themes.h"
 
 #include <QFile>
@@ -63,12 +64,14 @@ int main() {
         CHECK(set("deleteEffect", effect) && m.settings().value("deleteEffect") == effect);
     CHECK(!set("deleteEffect", "unknown") && m.settings().value("deleteEffect") == "crumple");
     CHECK(!m.pending().contains("deleteEffect") && !m.note(1).contains("deleteEffect"));
-    CHECK(!set("skin", -1) && !set("skin", 4) && !set("skin", "1"));
-    for (int i : {1, 2, 3, 0}) {
+    CHECK(!set("skin", -1) && !set("skin", skinCount) && !set("skin", "1"));
+    const auto pending = m.pending(), first = m.note(1);
+    for (int i = skinCount - 1; i >= 0; --i) {
         CHECK(set("skin", i) && m.save(path));
         Model reopened;
         CHECK(reopened.load(path));
         CHECK(reopened.state == m.state && reopened.settings().value("skin").toInt(-1) == i);
+        CHECK(reopened.pending() == pending && reopened.note(1) == first);
         CHECK(!reopened.pending().contains("skin") && !reopened.note(1).contains("skin"));
     }
     CHECK(cut() && m.apply("noteSetting", {{"id", 2}, {"key", "paper"}, {"value", "mint"}}));

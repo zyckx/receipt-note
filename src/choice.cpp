@@ -1,5 +1,6 @@
 #include "choice.h"
 #include "paper.h"
+#include "skinart.h"
 #include "themes.h"
 #include <QButtonGroup>
 #include <QKeyEvent>
@@ -10,11 +11,12 @@
 #include <array>
 
 ChoiceStyle::ChoiceStyle(int skin)
-    : s(skinAt(skin)), dark(skin == 3), accent(std::array{"#d64c09", "#a4563a", "#41464c", "#ffb337"}[skin]),
-      line(std::array{"#c3bbae", "#cdb696", "#bfc2c6", "#71685a"}[skin]),
-      base(std::array{"#fffefa", "#fffbf3", "#ffffff", "#403c38"}[skin]),
-      bottom(std::array{"#f3f0e9", "#fbf0dd", "#f3f4f6", "#373431"}[skin]),
-      radius(std::array{5, 8, 6, 4}[skin]) {}
+    : s(skinAt(skin)), dark(skin == 3),
+      accent(skin >= Radio ? s.accent : QColor(std::array{"#d64c09", "#a4563a", "#41464c", "#ffb337"}[skin])),
+      line(std::array{"#c3bbae", "#cdb696", "#bfc2c6", "#71685a", "#accac1", "#c2b9e2", "#c9b58d", "#cbb4a4"}[skin]),
+      base(std::array{"#fffefa", "#fffbf3", "#ffffff", "#403c38", "#fafffd", "#fdfbff", "#fffdf6", "#fffaf2"}[skin]),
+      bottom(skin >= Radio ? s.panel : QColor(std::array{"#f3f0e9", "#fbf0dd", "#f3f4f6", "#373431"}[skin])),
+      radius(std::array{5, 8, 6, 4, 9, 11, 4, 6}[skin]) {}
 
 void ChoiceStyle::drawPopup(QPainter &p, const QRect &rect) const {
     p.setRenderHint(QPainter::Antialiasing);

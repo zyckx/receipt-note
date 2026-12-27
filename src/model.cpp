@@ -1,4 +1,5 @@
 #include "model.h"
+#include "skinart.h"
 #include "themes.h"
 
 #include <QDateTime>
@@ -43,7 +44,7 @@ bool validAppearance(const QString &key, const QJsonValue &value) {
 
 bool validSetting(const QString &key, const QJsonValue &value) {
     if (key == "skin")
-        return value.toInt(-1) >= 0 && value.toInt(-1) < 4;
+        return value.toInt(-1) >= 0 && value.toInt(-1) < skinCount;
     if (key == "language")
         return QJsonArray{"zh-CN", "zh-TW", "en", "ja"}.contains(value);
     if (key == "deleteEffect")
