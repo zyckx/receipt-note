@@ -1,7 +1,9 @@
 #include "model.h"
+#include "themes.h"
 
 #include <QFile>
 #include <QJsonDocument>
+#include <QSet>
 #include <QTemporaryDir>
 #include <cstdio>
 
@@ -85,6 +87,23 @@ int main() {
     CHECK(m.state.value("stackOriginal").toObject().isEmpty());
     CHECK(m.apply("archive", {{"id", 4}}) && m.apply("deleteArchived") && m.state.value("next") == 5);
     CHECK(m.desktop().size() == 1 && m.apply("delete", {{"id", 2}}) && m.state.value("next") == 1);
+
+    QSet<QString> ids, names;
+    for (const auto &theme : Paper::themes) {
+        const QString id = theme.id, name = theme.name;
+        CHECK(!id.isEmpty() && !ids.contains(id) && !name.isEmpty() && !names.contains(name));
+        ids.insert(id);
+        names.insert(name);
+        CHECK(set("paper", id) && m.settings()["paper"] == id && print(name) && cut());
+        CHECK(m.note(int(ids.size()))["paper"] == id);
+    }
+    CHECK(!set("paper", "unknown"));
+    CHECK(!m.apply("noteSetting", {{"id", 1}, {"key", "paper"}, {"value", "unknown"}}));
+    Model restored;
+    CHECK(m.save(path) && restored.load(path));
+    CHECK(restored.settings()["paper"] == std::rbegin(Paper::themes)->id);
+    for (int i = 0; i < std::size(Paper::themes); ++i)
+        CHECK(restored.note(i + 1)["paper"] == Paper::themes[i].id);
 
     QFile f(path);
     auto replace = [&](const QByteArray &data) {

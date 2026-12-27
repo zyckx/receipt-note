@@ -923,10 +923,7 @@ void Notes::previewDeletion(QWidget *panel) {
     auto sample = model->settings();
     sample["id"] = 1;
     sample["created"] = QDateTime::currentDateTime().toString(Qt::ISODate);
-    sample["lines"] = QJsonArray{QJsonObject{{"text", label("示例小票")}},
-                                 QJsonObject{{"text", label("整理照片")}, {"check", true}},
-                                 QJsonObject{{"text", label("买咖啡豆")}, {"check", false}},
-                                 QJsonObject{{"text", label("取快递")}, {"check", false}}};
+    sample["lines"] = Paper::exampleLines();
     window->populate({sample});
     const QRect box = panel->geometry(), area = panel->screen()->availableGeometry();
     const int left = box.left() - area.left(), right = area.right() - box.right();

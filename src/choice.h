@@ -3,6 +3,8 @@
 #include <QComboBox>
 #include <QVariantAnimation>
 
+class QButtonGroup;
+
 struct ChoiceStyle {
     explicit ChoiceStyle(int skin);
     const Skin &s;
@@ -34,10 +36,14 @@ class Choice final : public QComboBox {
 
   private:
     struct Rows;
+    void showPapers(QSize size);
+    void selectGroup(int group);
     bool eventFilter(QObject *watched, QEvent *event) override;
     void paintEvent(QPaintEvent *) override;
     void drawValue(QPainter &p, QRectF box, int row) const;
+    const int skin;
     const ChoiceStyle look;
     QWidget *popup;
+    QButtonGroup *groups = nullptr;
     PopupMotion turn;
 };

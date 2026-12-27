@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
 #include <QPixmap>
@@ -13,7 +14,8 @@ class QWidget;
 namespace Paper {
 QFont typeface(int skin, int px, const QString &language, bool display);
 int width(int skin, const QString &size);
-QPair<QColor, QColor> colors(const QString &paper, QRgb defaultInk);
+QJsonArray exampleLines();
+void sample(QPainter &p, QRectF box, const QString &id, int skin);
 constexpr int shadowDepth = 28;
 void shadow(QPainter &p, QSizeF size, int skin);
 void mark(QPainter &p, QRectF box, QColor ink, bool circle, bool done);

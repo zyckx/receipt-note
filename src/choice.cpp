@@ -1,9 +1,12 @@
 #include "choice.h"
 #include "paper.h"
+#include "themes.h"
+#include <QButtonGroup>
+#include <QKeyEvent>
 #include <QListView>
-#include <QPainterPath>
 #include <QScreen>
 #include <QStyledItemDelegate>
+#include <QToolButton>
 #include <array>
 
 ChoiceStyle::ChoiceStyle(int skin)
@@ -70,7 +73,37 @@ struct Choice::Rows final : QStyledItemDelegate {
     Choice *box;
     explicit Rows(Choice *c) : QStyledItemDelegate(c), box(c) {}
     QSize sizeHint(const QStyleOptionViewItem &, const QModelIndex &) const override {
+        const auto grid = static_cast<QListView *>(box->view())->gridSize();
+        if (grid.isValid())
+            return grid;
         return {box->width() - 8, 31};
+    }
+    void paper(QPainter &p, const QRectF &cell, int row, bool checked) const {
+        const auto &look = box->look;
+        const auto id = box->itemData(row).toString();
+        QRectF slip(0, 0, cell.width() - 18., cell.height() - 37.);
+        slip.moveCenter({cell.center().x(), cell.center().y() - 11.});
+        if (id.isEmpty()) {
+            slip = slip.adjusted(7, 4, -7, -4);
+            Paper::sample(p, slip.translated(-10, -3), "mint", box->skin);
+            Paper::sample(p, slip.translated(10, 0), "pink-blue", box->skin);
+            Paper::sample(p, slip.translated(0, 4), "ivory", box->skin);
+        } else
+            Paper::sample(p, slip, id, box->skin);
+
+        const auto text = box->itemText(row);
+        p.setFont(face(12, checked ? QFont::DemiBold : QFont::Normal));
+        p.setPen(checked ? look.accent : look.s.ink);
+        p.drawText(QRectF(cell.x(), cell.bottom() - 26, cell.width(), 21), Qt::AlignCenter,
+                   p.fontMetrics().elidedText(text, Qt::ElideRight, qFloor(cell.width()) - 5));
+        if (checked) {
+            p.translate(cell.right() - 13., cell.top() + 13.);
+            p.setPen(QPen(look.base, 1.5));
+            p.setBrush(look.accent);
+            p.drawEllipse(QPointF(), 8.5, 8.5);
+            p.setPen(QPen(look.base, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.drawPolyline(QPolygonF{{-3.5, 0.}, {-1., 2.5}, {3.5, -2.5}});
+        }
     }
     void paint(QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &index) const override {
         const bool checked = index.row() == box->currentIndex();
@@ -82,8 +115,16 @@ struct Choice::Rows final : QStyledItemDelegate {
             auto tint = pointed && !checked ? box->look.s.ink : box->look.accent;
             tint.setAlpha(pointed && !checked ? 20 : box->look.dark ? 46 : 27);
             p->setBrush(tint);
-            p->drawRoundedRect(QRectF(o.rect).adjusted(0, .75, 0, -.75), box->look.radius - 1,
-                               box->look.radius - 1);
+            const qreal inset = box->groups ? 2.5 : 0.;
+            if (box->groups && checked)
+                p->setPen(QPen(box->look.accent, 1.25));
+            p->drawRoundedRect(QRectF(o.rect).adjusted(inset, inset + .75, -inset, -inset - .75),
+                               box->look.radius - 1, box->look.radius - 1);
+        }
+        if (box->groups) {
+            paper(*p, o.rect, index.row(), checked);
+            p->restore();
+            return;
         }
         box->drawValue(*p, QRectF(o.rect).adjusted(6, 0, -23, 0), index.row());
         if (checked) {
@@ -95,7 +136,7 @@ struct Choice::Rows final : QStyledItemDelegate {
     }
 };
 
-Choice::Choice(int skin) : look(skin) {
+Choice::Choice(int skin) : skin(skin), look(skin) {
     setFixedHeight(29);
     setCursor(Qt::PointingHandCursor);
     auto *list = new QListView;
@@ -115,23 +156,126 @@ Choice::Choice(int skin) : look(skin) {
     connect(&turn, &QVariantAnimation::valueChanged, this, qOverload<>(&QWidget::update));
 }
 
+void Choice::selectGroup(int group) {
+    groups->button(group)->setChecked(true);
+    auto *list = static_cast<QListView *>(view());
+    const int offset = itemData(0).toString().isEmpty() ? 1 : 0;
+    const int start = group * Paper::perGroup + offset;
+    for (int i = offset; i < count(); ++i)
+        list->setRowHidden(i, i < start || i >= start + Paper::perGroup);
+    const int row = currentIndex() >= start && currentIndex() < start + Paper::perGroup ? currentIndex() : start;
+    list->setCurrentIndex(model()->index(row, 0));
+}
+
+void Choice::showPapers(QSize size) {
+    auto *list = static_cast<QListView *>(view());
+    constexpr int groupCount = std::size(Paper::groups);
+    constexpr int rail = 86;
+    if (!groups) {
+        groups = new QButtonGroup(this);
+        connect(groups, &QButtonGroup::idClicked, this, &Choice::selectGroup);
+        list->setWrapping(true);
+        list->setResizeMode(QListView::Adjust);
+        list->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        list->installEventFilter(this);
+        list->viewport()->installEventFilter(this);
+        connect(list->selectionModel(), &QItemSelectionModel::currentChanged, popup, qOverload<>(&QWidget::update));
+        auto active = look.accent, hover = look.s.ink;
+        active.setAlpha(look.dark ? 48 : 28);
+        hover.setAlpha(20);
+        const auto style =
+            QString("QToolButton{border:0;padding:0;color:%1;border-radius:%2px;}"
+                    "QToolButton:hover{background:%3;}"
+                    "QToolButton:checked{background:%4;color:%5;font-weight:bold;}")
+                .arg(look.s.ink.name(), QString::number(look.radius), hover.name(QColor::HexArgb),
+                     active.name(QColor::HexArgb), look.accent.name());
+        for (int i = 0; i < groupCount; ++i) {
+            auto *tab = new QToolButton(popup);
+            tab->setObjectName(QString("paper-group-%1").arg(i));
+            tab->setText(label(Paper::groups[i]));
+            tab->setCheckable(true);
+            tab->setFocusPolicy(Qt::NoFocus);
+            tab->setFont(face(12));
+            tab->setStyleSheet(style);
+            groups->addButton(tab, i);
+        }
+    }
+    const int previewWidth = size.width() - 506;
+    popup->setContentsMargins(ChoiceStyle::margins() + QMargins(rail + 9, 2, 2 + qMax(0, previewWidth), 2));
+    popup->setFixedSize(size);
+    const QRect grid = popup->contentsRect();
+    for (int i = 0; i < groupCount; ++i) {
+        const int top = grid.height() * i / groupCount;
+        const int bottom = grid.height() * (i + 1) / groupCount;
+        groups->button(i)->setGeometry(grid.left() - rail - 6, grid.y() + top + 1, rail, bottom - top - 2);
+    }
+    const int mixed = itemData(0).toString().isEmpty() ? 1 : 0;
+    selectGroup((currentIndex() - mixed) / Paper::perGroup);
+}
+
 void Choice::showPopup() {
     const auto area = screen()->availableGeometry();
     const auto top = mapToGlobal(QPoint()).y();
     const int available = qMax(top - area.top(), area.bottom() + 1 - top - height());
-    popup->setMaximumHeight(available - ChoiceStyle::gap);
-    popup->setFixedWidth(width() + ChoiceStyle::side * 2);
+    if (objectName() == "paper")
+        showPapers({area.width() >= 736 ? 736 : qMin(506, area.width()), qMin(304, available - ChoiceStyle::gap)});
+    else {
+        popup->setMaximumHeight(available - ChoiceStyle::gap);
+        popup->setFixedWidth(width() + ChoiceStyle::side * 2);
+    }
     // Esc can leave the view on a different row from the committed selection.
     view()->setCurrentIndex(model()->index(currentIndex(), modelColumn(), rootModelIndex()));
     QComboBox::showPopup();
+    if (groups) {
+        // The combo lays out its viewport on show. An exact fit wraps the last cell to a new column.
+        auto *list = static_cast<QListView *>(view());
+        const auto size = list->viewport()->size();
+        const bool mixed = itemData(0).toString().isEmpty();
+        list->setGridSize({size.width() / (mixed ? 3 : 4), (size.height() - 1) / (mixed ? 3 : 2)});
+        list->doItemsLayout();
+    }
 }
 
 bool Choice::eventFilter(QObject *o, QEvent *event) {
+    if (groups && (event->type() == QEvent::KeyPress || event->type() == QEvent::Wheel)) {
+        int direction = 0;
+        if (event->type() == QEvent::KeyPress) {
+            int key = static_cast<QKeyEvent *>(event)->key();
+            direction = key == Qt::Key_PageDown ? 1 : key == Qt::Key_PageUp ? -1 : 0;
+        } else {
+            int delta = static_cast<QWheelEvent *>(event)->angleDelta().y();
+            direction = delta < 0 ? 1 : delta > 0 ? -1 : 0;
+        }
+        if (direction) {
+            selectGroup(qBound(0, groups->checkedId() + direction, int(std::size(Paper::groups)) - 1));
+            return true;
+        }
+    }
     if (o != popup)
         return QComboBox::eventFilter(o, event);
     if (event->type() == QEvent::Paint) {
         QPainter p(popup);
         look.drawPopup(p, popup->rect());
+        if (groups) {
+            const QRect grid = popup->contentsRect();
+            const int x = grid.left() - 3;
+            p.setPen(look.line);
+            p.drawLine(x, grid.top() + 4, x, grid.bottom() - 4);
+            if (popup->width() > 506) {
+                const auto id = itemData(view()->currentIndex().row()).toString();
+                QRectF preview(grid.right() + 6, grid.top(), 226, grid.height());
+                p.setPen(Qt::NoPen);
+                p.setBrush(look.bottom);
+                p.drawRoundedRect(preview, look.radius, look.radius);
+                if (id.isEmpty()) {
+                    p.setPen(look.s.ink);
+                    p.setFont(face(14));
+                    p.drawText(preview, Qt::AlignCenter, label("混合"));
+                } else {
+                    Paper::sample(p, preview.adjusted(12, 14, -12, -14), id, skin);
+                }
+            }
+        }
         return true;
     }
     if (event->type() == QEvent::Show)
@@ -176,21 +320,7 @@ void Choice::drawValue(QPainter &p, QRectF box, int row) const {
     p.translate(box.left() + 9, box.center().y());
     bool hasIcon = !id.isEmpty();
     if (kind == "paper" && hasIcon) {
-        const auto [stock, ink] = Paper::colors(id, 0x524f4a);
-        p.setBrush(stock.isValid() ? stock : QColor(Qt::white));
-        p.setPen(QPen(look.dark ? QColor(255, 255, 255, 78) : QColor(35, 27, 15, 75), .8));
-        QPainterPath sheet;
-        sheet.moveTo(-7, -8.25);
-        sheet.lineTo(7, -8.25);
-        sheet.lineTo(7, 8.25);
-        for (int i = 1; i <= 8; i++)
-            sheet.lineTo(7 - i * 1.75, i % 2 ? 6.7 : 8.25);
-        sheet.closeSubpath();
-        p.drawPath(sheet);
-        p.setPen(QPen(ink, 1.2, Qt::SolidLine, Qt::RoundCap));
-        p.drawLine(QPointF(-3.5, -3.5), QPointF(3.5, -3.5));
-        p.drawLine(QPointF(-3.5, -.5), QPointF(3.5, -.5));
-        p.drawLine(QPointF(-3.5, 2.5), QPointF(.8, 2.5));
+        Paper::sample(p, {-7, -8.25, 14, 16.5}, id, skin);
     } else if (kind == "deleteEffect" && hasIcon) {
         p.setPen(QPen(look.s.ink, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p.setBrush(look.base);

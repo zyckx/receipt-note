@@ -2,6 +2,7 @@
 #include "ui.h"
 #include "skinart.h"
 #include "choice.h"
+#include "themes.h"
 #include <QCheckBox>
 #include <QDialog>
 #include <QLabel>
@@ -378,8 +379,12 @@ void Printer::populate(QWidget *window) {
             return QString("%1    %2 px").arg(size.toUpper()).arg(Paper::width(skin, size));
         };
         option("size", "小票宽度", {"s", "m", "l"}, {widthName("s"), widthName("m"), widthName("l")});
-        option("paper", "纸张", {"white", "ivory", "mint", "pink-blue", "blue-red", "purple-mint", "yellow"},
-               {"白色", "复古白", "薄荷绿", "浅粉蓝字", "浅蓝红字", "深紫薄荷字", "奶油黄"});
+        QStringList papers, paperNames;
+        for (const auto &theme : Paper::themes) {
+            papers << theme.id;
+            paperNames << theme.name;
+        }
+        option("paper", "纸张", papers, paperNames);
         option("font", "字体", {"mono", "type", "clean"}, {"热敏打印体", "打字机体", "极简体"});
         option("textSize", "正文字号", {"small", "standard", "large"}, {"小", "标准", "大"});
         option("decoration", "顶部装饰", {"none", "tape", "flower", "round-sticker"},

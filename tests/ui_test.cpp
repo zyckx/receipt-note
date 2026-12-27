@@ -1,5 +1,6 @@
 #include "printer.h"
 #include "skinart.h"
+#include "themes.h"
 
 #include <QAbstractButton>
 #include <QAbstractItemView>
@@ -15,9 +16,11 @@
 #include <QScreen>
 #include <QSignalSpy>
 #include <QScrollArea>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QTest>
 #include <array>
+#include <climits>
 #include <cstdio>
 
 #define CHECK(...)                                                                                           \
@@ -84,8 +87,17 @@ static int checkChoices(Model &model, const QString &file) {
         CHECK(open(box) == 0);
         auto *view = box->view();
         const auto target = view->model()->index(box->findData(value), 0);
-        CHECK(target.isValid() && view->viewport()->rect().contains(view->visualRect(target).center()));
-        const auto point = view->visualRect(target).center();
+        CHECK(target.isValid());
+        if (key == "paper" && view->visualRect(target).isEmpty()) {
+            const int offset = box->itemData(0).toString().isEmpty() ? 1 : 0;
+            const int group = (target.row() - offset) / Paper::perGroup;
+            CHECK(click(view->window(), QString("paper-group-%1").arg(group)));
+        }
+        const auto rect = view->visualRect(target);
+        CHECK(!rect.isEmpty() && view->viewport()->rect().contains(rect.center()));
+        if (value.isEmpty())
+            CHECK(view->window()->grab().save(out.filePath("paper-mixed.png")));
+        const auto point = rect.center();
         QMouseEvent move(QEvent::MouseMove, point, view->viewport()->mapToGlobal(point), Qt::NoButton,
                          Qt::NoButton, Qt::NoModifier);
         QApplication::sendEvent(view->viewport(), &move);
@@ -119,9 +131,40 @@ static int checkChoices(Model &model, const QString &file) {
                                    {"boxX", buttonPos.x()},
                                    {"boxY", buttonPos.y()}});
         CHECK(save(panel, "panel") && save(popup, "popup"));
-        CHECK(qAbs(pos.x() + 8 - buttonPos.x()) <= 1);
+        const int right = panel->mapFromGlobal(area.topRight()).x() + 1;
+        const int expectedX = qMin(buttonPos.x() - 8, right + 8 - popup->width());
+        CHECK(qAbs(pos.x() - expectedX) <= 1);
         CHECK(qAbs(pos.y() + 6 - buttonPos.y() - box->height() - 4) <= 1 ||
               qAbs(pos.y() + popup->height() - 10 - buttonPos.y() + 4) <= 1);
+        if (skin == 0) {
+            CHECK(box->count() == std::size(Paper::themes));
+            auto *view = box->view();
+            const auto largePreview = [&] {
+                return popup->grab(QRect(popup->width() - 208, 24, 180, popup->height() - 48)).toImage();
+            };
+            const auto originalPreview = largePreview();
+            for (int group = 0; group < std::size(Paper::groups); ++group) {
+                const auto name = QString("paper-group-%1").arg(group);
+                CHECK(click(popup, name) && button(popup, name)->isChecked());
+                CHECK(QApplication::activePopupWidget() == popup && model.settings()["paper"] == "white");
+                const int start = group * Paper::perGroup;
+                for (int row = start; row < start + Paper::perGroup; ++row) {
+                    CHECK(box->itemData(row).toString() == Paper::themes[row].id);
+                    const auto index = view->model()->index(row, 0);
+                    WAIT(view->viewport()->rect().contains(view->visualRect(index)));
+                }
+                CHECK(popup->grab().save(out.filePath(name + ".png")));
+                if (group > 0 && popup->width() > 506)
+                    CHECK(largePreview() != originalPreview);
+            }
+            QTest::keyClick(view, Qt::Key_PageUp);
+            CHECK(view->currentIndex().row() == box->findData("orbit"));
+            QTest::keyClick(view, Qt::Key_PageDown);
+            CHECK(view->currentIndex().row() == box->findData("terminal"));
+            QTest::keyClick(view, Qt::Key_Escape);
+            WAIT(!QApplication::activePopupWidget());
+            CHECK(model.settings()["paper"] == "white" && open(box) == 0);
+        }
         QTest::keyClick(box->view(), Qt::Key_Down);
         CHECK(box->view()->currentIndex().row() == 1);
         QTest::keyClick(box->view(), Qt::Key_Escape);
@@ -134,6 +177,16 @@ static int checkChoices(Model &model, const QString &file) {
         CHECK(field()->currentText() == "复古白");
         CHECK(pick("white") == 0 && model.settings()["paper"] == "white");
         if (skin == 0) {
+            CHECK(pick("film") == 0 && model.settings()["paper"] == "film");
+            CHECK(open(field()) == 0);
+            auto *view = field()->view();
+            auto *dark = button(view->window(), "paper-group-9");
+            CHECK(dark && dark->isChecked());
+            CHECK(view->viewport()->rect().contains(view->visualRect(view->currentIndex())));
+            QTest::keyClick(view, Qt::Key_PageUp);
+            QTest::keyClick(view, Qt::Key_Return);
+            WAIT(!QApplication::activePopupWidget() && model.settings()["paper"] == "orbit");
+            CHECK(pick("white") == 0);
             for (const auto name :
                  {"language", "body", "deleteEffect", "size", "font", "textSize", "decoration", "flower"}) {
                 auto *combo = field(name);
@@ -226,6 +279,7 @@ static int checkChoices(Model &model, const QString &file) {
         return 0;
     };
     CHECK(openSettings("note-1", "note-settings-panel") == 0);
+    CHECK(pick("sakura") == 0 && model.note(1)["paper"] == "sakura" && model.note(2)["paper"] == "white");
     CHECK(pick("mint") == 0);
     CHECK(model.note(1)["paper"] == "mint" && model.note(2)["paper"] == "white");
     panel->close();
@@ -233,6 +287,7 @@ static int checkChoices(Model &model, const QString &file) {
     CHECK(openSettings("stack", "stack-settings-panel") == 0);
     CHECK(field() && field()->currentText() == "混合");
     CHECK(pick("ivory") == 0 && model.note(1)["paper"] == "ivory" && model.note(2)["paper"] == "ivory");
+    CHECK(pick("aurora") == 0 && model.note(1)["paper"] == "aurora" && model.note(2)["paper"] == "aurora");
     CHECK(pick(QString()) == 0 && field()->currentText() == "混合");
     CHECK(model.note(1)["paper"] == "mint" && model.note(2)["paper"] == "white");
     panel->close();
@@ -272,6 +327,40 @@ static int checkPaper(QJsonObject ticket, const QDir &screens) {
         }
     }
     ticket["size"] = "s";
+    auto themed = ticket;
+    themed["skin"] = 0;
+    QSet<size_t> renders;
+    QSet<QPoint> firstChecks;
+    QSet<int> heights;
+    for (int i = 0; i < std::size(Paper::themes); ++i) {
+        themed["paper"] = Paper::themes[i].id;
+        const auto image = Paper::render(themed, 1, 1.5, &checks).toImage();
+        CHECK(!image.isNull() && image.save(screens.filePath(QString("theme-%1.png").arg(i))));
+        const QRect bounds(QPoint(), image.deviceIndependentSize().toSize());
+        CHECK(checks.size() == 4 && !checks[0].isValid() && !checks[3].isValid());
+        CHECK(bounds.contains(checks[1]) && bounds.contains(checks[2]) && checks[1].bottom() < checks[2].top());
+        firstChecks.insert(checks[1].topLeft());
+        heights.insert(bounds.height());
+        renders.insert(qHashBits(image.constBits(), image.sizeInBytes()));
+        CHECK(renders.size() == i + 1);
+    }
+    CHECK(firstChecks.size() >= 5 && heights.size() >= 3);
+    for (const auto id : {"berry", "sorbet", "terminal"}) {
+        themed["paper"] = id;
+        auto items = ticket.value("lines").toArray();
+        themed["lines"] = items;
+        auto before = Paper::render(themed, 1, 1.5, &checks).toImage();
+        const auto where = checks;
+        auto second = items[2].toObject();
+        second["check"] = true;
+        items[2] = second;
+        themed["lines"] = items;
+        const auto after = Paper::render(themed, 1, 1.5, &checks).toImage();
+        CHECK(where == checks && before.size() == after.size());
+        const int band = before.height() / 4;
+        const int y = themed["paper"] == "berry" ? before.height() - band : 0;
+        CHECK(before.copy(0, y, before.width(), band) != after.copy(0, y, after.width(), band));
+    }
     const auto plain = Paper::render(ticket, 1, 1);
     ticket["date"] = true;
     const auto dated = Paper::render(ticket, 1, 1);
@@ -294,6 +383,7 @@ static int checkPaper(QJsonObject ticket, const QDir &screens) {
         lines.append(
             QJsonObject{{"text", QString("清单第 %1 项").arg(i)}, {"shape", "square"}, {"check", i != 40}});
     ticket["lines"] = lines;
+    ticket["paper"] = "blueprint";
     const int limit = dated.height();
     const auto top = Paper::render(ticket, 1, 1, &checks, 0, &range, limit);
     CHECK(range > 0 && checks.size() == lines.size() && top.rect().contains(checks.first()));
@@ -302,6 +392,29 @@ static int checkPaper(QJsonObject ticket, const QDir &screens) {
     CHECK(bottom.size() == top.size() && bottom.toImage() != top.toImage() && checks.size() == lines.size());
     CHECK(!bottom.rect().intersects(checks.first()) && bottom.rect().contains(checks.last()));
     CHECK(bottom.save(screens.filePath("ticket-bottom.png")));
+
+    themed["skin"] = 1;
+    themed["textSize"] = "large";
+    themed["date"] = true;
+    themed["barcode"] = false;
+    for (int i = 2; i < std::size(Paper::themes); i += Paper::perGroup) {
+        themed["paper"] = Paper::themes[i].id;
+        themed["lines"] = QJsonArray{QJsonObject{{"text", "取快递"}}};
+        const auto single = Paper::render(themed, 1, 1, &checks);
+        CHECK(!single.isNull() && checks.size() == 1 && !checks.first().isValid());
+        themed["lines"] = QJsonArray{
+            QJsonObject{{"text", "整理上周拍摄的全部照片并挑选几张打印出来寄给家人"}, {"check", false}},
+            QJsonObject{{"text", "买邮票"}, {"check", true}, {"shape", "circle"}}};
+        const auto wrapped = Paper::render(themed, 1, 1, &checks);
+        CHECK(wrapped.height() > single.height() && checks.size() == 2);
+        CHECK(wrapped.rect().contains(checks[0]) && wrapped.rect().contains(checks[1]));
+        CHECK(checks[1].top() - checks[0].bottom() > checks[0].height());
+        CHECK(wrapped.save(screens.filePath(QString("wrapped-%1.png").arg(Paper::themes[i].id))));
+        themed["lines"] = lines;
+        const auto end = Paper::render(themed, 1, 1, &checks, INT_MAX, &range, limit);
+        CHECK(range > 0 && checks.size() == lines.size() && end.rect().contains(checks.last()));
+        CHECK(!end.rect().intersects(checks.first()));
+    }
     return 0;
 }
 

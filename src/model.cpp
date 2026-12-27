@@ -1,4 +1,5 @@
 #include "model.h"
+#include "themes.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -15,7 +16,12 @@ namespace {
 const QJsonArray colors{"original", "black", "red", "sage", "grey", "pink", "blue", "lavender", "yellow"};
 const QJsonObject appearanceOptions{
     {"size", QJsonArray{"s", "m", "l"}},
-    {"paper", QJsonArray{"white", "ivory", "mint", "pink-blue", "blue-red", "purple-mint", "yellow"}},
+    {"paper", [] {
+         QJsonArray ids;
+         for (const auto &theme : Paper::themes)
+             ids.append(theme.id);
+         return ids;
+     }()},
     {"font", QJsonArray{"mono", "type", "clean"}},
     {"textSize", QJsonArray{"small", "standard", "large"}},
     {"decoration", QJsonArray{"none", "tape", "flower", "round-sticker"}},
