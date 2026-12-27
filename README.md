@@ -1,0 +1,63 @@
+双击 [ReceiptNote.exe](dist/ReceiptNote.exe) 即可运行 Windows x64 便携版。首次打开使用简体中文和第一套德系工业外壳。点主机左下方的齿轮，在设置顶部点击缩略图即可切换皮肤。选择即时保存，重启后继续使用。
+
+在主机的「设置 → 删除动画」中选择[揉纸入桶、纸飞机、星尘消散或碎纸机](output/Qt实机/删除动画.mp4)。每次选中后，设置窗口旁都会用一张临时示例小票自动预览。再选一次可重播，预览不占票号，也不会删除实际小票。桌面单张和整叠删除都使用所选效果，默认沿用碎纸机。
+
+[下拉框重绘对照](output/Qt实机/下拉框对照.html) · [原版与 Qt 动效对照](output/Qt实机/动效对照.html) · [带音效的 MP4](output/Qt实机/动效对照.mp4) · [屏幕和票面对照](output/Qt实机/票面对照.html) · [外壳材质前后对照](output/Qt实机/材质对照.html) · [四款实机对照](output/Qt实机/四款对照.html) · [设置截图](output/Qt实机/settings.png) · [重构说明与测试](docs/Qt重构实测.md) · [外壳设计稿](output/外壳方案/四款对照.html)
+
+换皮肤时，屏幕字体、票头、纸纹、行距、条码和切口一起切换。想复现效果图中的票面，选择 S 号白纸、标准字号、热敏打印体，打开条码并关闭日期。新存档默认使用这组设置，已有存档沿用原来的选择。
+
+输入内容，按 Ctrl+Enter 出纸。待纸张展开后，点击切纸键或向右拖动滑块，就能把小票贴到桌面。电源键会隐藏主机，右键托盘图标可退出。设置与已打印内容保存在程序旁的 `data/receipts.json`。未打印的输入只在当前进程内保留。
+
+## 原版 0.2.35 分析
+
+打开 [原版界面对照](原版界面对照.html) 可离线查看 22 个画面。左侧切换状态，右侧点击部件可在图上标出位置，再点取消。默认显示等待切纸的画面。
+
+| 查阅内容 | 文件 |
+|---|---|
+| 外壳、纸面、字形、颜色、阴影和控件实测值 | [界面与字体](docs/界面与字体.md) · [机器可读测量值](output/playwright/measurements.json) |
+| 草稿、出票、切纸、重编、叠放、归档与旧数据 | [功能与数据](docs/功能与数据.md) |
+| 多窗、点击穿透、抽出选址、吸附与托盘 | [窗口与交互](docs/窗口与交互.md) |
+| 关键帧、曲线、手势阈值和 16 种声音 | [动效与声音](docs/动效与声音.md) |
+| 本机编译条件、模块划分与分阶段验收 | [Qt 迁移计划](docs/Qt迁移计划.md) |
+
+## 原版行为与尺寸
+
+1. **切纸时才生成新票号。** 输入后按 Ctrl+Enter，机内小票先显示 `No.---`，出纸开始 930 ms 后解锁。旋钮可点击或向右滑动。重印已有票保留原编号、创建时间和位置。
+2. **窗口大小与绘制大小分开处理。** S 档空闲窗口 340 × 272，机壳 298 × 248，纸宽 202。示例出票后纸面从窗口内 (58, 259) 落到 (58, 303)，散票窗口接在 (48, 273)，纸面在散票窗口内从 (10, 30) 开始。两者相加正好吻合。这是判断切纸是否跳位的直接依据。
+3. **单进程仍需要多个顶层窗口。** 原版在 Windows 有八种窗口角色。强行塞进一张全屏透明画布会改变跨应用点击、置顶、焦点和多屏移动行为。优先实测两个重叠散票与后方应用的点击路径。
+4. **字体可用，格式要转换。** 本机 Qt 6.12.1 的 Windows 插件直接注册原 WOFF2 为 0/8，解压 OTF 后为 8/8。四款 OTF 共 34.05 MiB。建议按使用场景加载，分别测冷启动、首次中文出票和首次切换打字机体的开销。
+
+## 取证范围
+
+输入为 `Receipt-Note-0.2.35-x64.exe`，大小 149,457,057 字节。工作副本与下载目录原件的 SHA-256 均为 `8921F6B350FBE51E296310AFCCCDB9E4FD0E00AA279BF77D851BF0E0D94804EB`。7-Zip 识别为 NSIS 3 Unicode，Windows 签名状态为 NotSigned。安装器保存在本机 `original/` 目录，分析压缩包省去安装器、编译产物和 Qt DLL。
+
+包内路径为 `$PLUGINSDIR/app-64.7z → resources/app.asar`。内层归档包含 75 个文件，解压共 393,596,763 字节。主程序中可读到 `Electron/45.6.1` 和 `Chrome/156.0.8078.129`。原始 [app.asar](reference/app.asar) 为 18,375,840 字节，SHA-256 为 `2C1D56CC58C0D119541C772E9F69431EC1F61288571B9A7F470CC540E47BD469`。
+
+[原包文件清单](reference/manifest.json) 包含 24 个文件，逐项匹配 ASAR 索引的长度与 SHA-256。包括 1 份包描述、9 个程序与样式文件、4 个字体、5 份字体许可和 5 个图标。这里取得的是发行包内容，未见作者的版本库、测试、打包配置或未发布源文件。
+
+| 入口 | 原版职责 |
+|---|---|
+| [main.cjs](reference/app/src/main.cjs) | Electron 主进程管理窗口、托盘、单实例、状态更新和落盘 |
+| [preload.cjs](reference/app/src/preload.cjs) | 向渲染进程暴露受限的窗口、状态、手势和声音接口 |
+| [model.js](reference/app/src/model.js) | 状态转换、行解析、序号、外观、旧版数据归一化 |
+| [renderer.js](reference/app/src/renderer.js) · [style.css](reference/app/src/style.css) | 同一套 DOM 按窗口角色渲染。壳体、切刀、纸齿、装饰和条码在代码中生成 |
+| [loose-note-hit.cjs](reference/app/src/loose-note-hit.cjs) · [stack-placement.cjs](reference/app/src/stack-placement.cjs) | 纸面命中优先级、悬浮工具条、抽出避让 |
+| [sounds.js](reference/app/src/sounds.js) | Web Audio 生成短音、噪声、带通滤波与包络 |
+
+## 原版分析阶段的检查
+
+- [12 项参考测试](tools/verify.cjs) 均通过。使用 Node 内置测试模块、原版纯逻辑和合成数据。命令为 `node --test tools/verify.cjs`。
+- [截图脚本](tools/capture.cjs) 在本机 Chromium 156.0.8078.4 离线加载原版 HTML、CSS、JS 和字体。以内存接口代替 Electron IPC，进入原生窗口对应的渲染分支，未使用网页演示分支。通过输入、Ctrl+Enter、出纸锁定、短拖回弹、点击切纸、勾选检查。其余窗口用预置状态渲染，四个动效画面用原 CSS 在指定时间定格。
+- [对照页生成器](tools/gallery.cjs) 检查每张 PNG 的宽高并嵌入 HTML。逐项切换 22 个画面，核对标记框、放大倍数、深色底与窄屏布局。
+- [本机字体探针](build/font-probe/run.cmd) 使用 MSVC 和 Qt 6 Windows 插件，对原字体、OTF 和系统 TTF 对照进行加载。详见 [原始结果](build/font-probe/results.txt) 和 [解压后结果](build/font-probe/results-otf.txt)。
+
+本机重抓画面可在工作目录运行以下 PowerShell 命令。脚本只依赖本机已缓存的 Playwright 和浏览器，生成的对照页可单独打开。
+
+```powershell
+$env:NODE_PATH = "$env:LOCALAPPDATA\npm-cache\_npx\e41f203b7505f1fb\node_modules"
+$env:CHROMIUM_EXE = "$env:LOCALAPPDATA\ms-playwright\chromium_headless_shell-1248\chrome-headless-shell-win64\chrome-headless-shell.exe"
+node tools/capture.cjs
+if ($LASTEXITCODE -eq 0) { node tools/gallery.cjs }
+```
+
+原版分析阶段未运行原版安装器或桌面进程，未读取用户存档。原版截图只反映渲染层。Qt 版的运行结果见[本机测试记录](docs/Qt重构实测.md)。

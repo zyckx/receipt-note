@@ -1,0 +1,796 @@
+#include "printer.h"
+#include "skinart.h"
+
+#include <QAbstractButton>
+#include <QAbstractItemView>
+#include <QApplication>
+#include <QComboBox>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QJsonDocument>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QScreen>
+#include <QSignalSpy>
+#include <QScrollArea>
+#include <QTemporaryDir>
+#include <QTest>
+#include <array>
+#include <cstdio>
+
+#define CHECK(...)                                                                                           \
+    do {                                                                                                     \
+        if (!(__VA_ARGS__)) {                                                                                \
+            std::fprintf(stderr, "ui_test:%d: %s\n", __LINE__, #__VA_ARGS__);                                \
+            return 1;                                                                                        \
+        }                                                                                                    \
+    } while (false)
+#define WAIT(...) CHECK(QTest::qWaitFor([&] { return (__VA_ARGS__); }, 6000))
+
+static QWidget *visibleWindow(const QString &name) {
+    for (auto *w : QApplication::topLevelWidgets())
+        if (w->isVisible() && w->objectName() == name)
+            return w;
+    return nullptr;
+}
+
+static QAbstractButton *button(QWidget *owner, const QString &name) {
+    if (owner)
+        for (auto *candidate : owner->findChildren<QAbstractButton *>(name))
+            if (candidate->isVisible())
+                return candidate;
+    return nullptr;
+}
+
+static bool click(QWidget *owner, const QString &name) {
+    auto *target = button(owner, name);
+    if (!target || !target->isEnabled())
+        return false;
+    QTest::mouseClick(target, Qt::LeftButton);
+    return true;
+}
+
+static int checkChoices(Model &model, const QString &file) {
+    const QDir out(QCoreApplication::applicationDirPath() + "/../choice-release/shots");
+    CHECK(out.mkpath("."));
+    Printer printer(model, file);
+    printer.openPrinter();
+    CHECK(click(&printer, "settings"));
+    auto *panel = visibleWindow("settings-panel");
+    CHECK(panel);
+    const QRect area = panel->screen()->availableGeometry();
+    panel->move(area.center() - panel->rect().center());
+    QJsonArray records;
+    // populate() replaces the scroll area's contents on each commit.
+    auto field = [&](QString key = "paper") {
+        auto *body = panel->findChild<QScrollArea *>("content")->widget();
+        return body->findChild<QComboBox *>(key);
+    };
+    auto open = [&](QComboBox *box) {
+        CHECK(box && box->isVisible());
+        box->window()->activateWindow();
+        CHECK(QTest::qWaitForWindowActive(box->window()));
+        box->setFocus(Qt::TabFocusReason);
+        QTest::mouseClick(box, Qt::LeftButton);
+        QTest::qWait(200);
+        CHECK(box->view()->isVisible() && QApplication::activePopupWidget() == box->view()->window());
+        CHECK(box->view()->currentIndex().row() == box->currentIndex());
+        return 0;
+    };
+    auto pick = [&](const QString &value, const QString &key = "paper") {
+        auto *box = field(key);
+        CHECK(open(box) == 0);
+        auto *view = box->view();
+        const auto target = view->model()->index(box->findData(value), 0);
+        CHECK(target.isValid() && view->viewport()->rect().contains(view->visualRect(target).center()));
+        const auto point = view->visualRect(target).center();
+        QMouseEvent move(QEvent::MouseMove, point, view->viewport()->mapToGlobal(point), Qt::NoButton,
+                         Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(view->viewport(), &move);
+        CHECK(view->currentIndex() == target);
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, point);
+        WAIT(!QApplication::activePopupWidget() && field(key)->currentData().toString() == value);
+        return 0;
+    };
+    for (int skin = 0; skin < 4; ++skin) {
+        if (skin)
+            CHECK(click(panel, QString("skin-%1").arg(skin)));
+        QTest::qWait(100);
+        CHECK(model.settings()["skin"] == skin && field() && field()->currentData() == "white");
+        auto save = [&](QWidget *window, QString name) {
+            return window->grab().save(out.filePath(name + QString("-%1.png").arg(skin)));
+        };
+        CHECK(save(panel, "closed"));
+        auto *box = field();
+        CHECK(open(box) == 0);
+        auto *popup = QApplication::activePopupWidget();
+        const QPoint pos = panel->mapFromGlobal(popup->mapToGlobal(QPoint()));
+        const QPoint buttonPos = box->mapTo(panel, QPoint());
+        records.append(QJsonObject{{"skin", skin},
+                                   {"dpr", panel->devicePixelRatioF()},
+                                   {"panelW", panel->width()},
+                                   {"panelH", panel->height()},
+                                   {"x", pos.x()},
+                                   {"y", pos.y()},
+                                   {"width", popup->width()},
+                                   {"height", popup->height()},
+                                   {"boxX", buttonPos.x()},
+                                   {"boxY", buttonPos.y()}});
+        CHECK(save(panel, "panel") && save(popup, "popup"));
+        CHECK(qAbs(pos.x() + 8 - buttonPos.x()) <= 1);
+        CHECK(qAbs(pos.y() + 6 - buttonPos.y() - box->height() - 4) <= 1 ||
+              qAbs(pos.y() + popup->height() - 10 - buttonPos.y() + 4) <= 1);
+        QTest::keyClick(box->view(), Qt::Key_Down);
+        CHECK(box->view()->currentIndex().row() == 1);
+        QTest::keyClick(box->view(), Qt::Key_Escape);
+        WAIT(!QApplication::activePopupWidget());
+        CHECK(model.settings()["paper"] == "white" && field()->currentText() == "白色");
+        CHECK(open(field()) == 0);
+        QTest::keyClick(field()->view(), Qt::Key_Down);
+        QTest::keyClick(field()->view(), Qt::Key_Return);
+        WAIT(!QApplication::activePopupWidget() && model.settings()["paper"] == "ivory");
+        CHECK(field()->currentText() == "复古白");
+        CHECK(pick("white") == 0 && model.settings()["paper"] == "white");
+        if (skin == 0) {
+            for (const auto name :
+                 {"language", "body", "deleteEffect", "size", "font", "textSize", "decoration", "flower"}) {
+                auto *combo = field(name);
+                CHECK(open(combo) == 0 && save(combo->view()->window(), name));
+                QTest::keyClick(combo->view(), Qt::Key_Escape);
+                WAIT(!QApplication::activePopupWidget());
+            }
+            CHECK(field("deleteEffect")->currentData() == "shred" && !visibleWindow("deletePreview"));
+            printer.dispatch("setting", {{"key", "decoration"}, {"value", "tape"}});
+            CHECK(open(field("tape")) == 0 && save(field("tape")->view()->window(), "tape"));
+            QTest::keyClick(field("tape")->view(), Qt::Key_Escape);
+            WAIT(!QApplication::activePopupWidget());
+            printer.dispatch("setting", {{"key", "decoration"}, {"value", "round-sticker"}});
+        }
+
+        bool menuSaved = false;
+        auto *entry = printer.findChild<QPlainTextEdit *>("entry");
+        entry->setPlainText("清单");
+        QTimer::singleShot(200, &printer, [&] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            if (menu) {
+                menu->setActiveAction(menu->actions().at(4));
+                menuSaved = save(menu, "list");
+                QTest::keyClick(menu, skin == 3 ? Qt::Key_Return : Qt::Key_Escape);
+            }
+        });
+        CHECK(click(&printer, "list") && menuSaved && !QApplication::activePopupWidget());
+        CHECK(entry->toPlainText() == (skin == 3 ? "★ 清单" : "清单"));
+        entry->clear();
+    }
+    QFile geometry(out.filePath("geometry.json"));
+    CHECK(geometry.open(QIODevice::WriteOnly) && geometry.write(QJsonDocument(records).toJson()) > 0);
+
+    panel->move(panel->x(), area.bottom() + 1 - panel->height());
+    auto *sticker = field("flower");
+    CHECK(sticker);
+    panel->findChild<QScrollArea *>("content")->ensureWidgetVisible(sticker);
+    CHECK(open(sticker) == 0);
+    auto *view = sticker->view();
+    CHECK(view->mapToGlobal(view->rect().bottomLeft()).y() < sticker->mapToGlobal(QPoint()).y());
+    CHECK(area.contains(view->mapToGlobal(QPoint())));
+    QTest::keyClick(view, Qt::Key_Escape);
+    WAIT(!QApplication::activePopupWidget());
+
+    for (int i = 0; i < 2; ++i) {
+        CHECK(model.apply("print", {{"text", "纸张试样"}}));
+        printer.dispatch("cut");
+    }
+    auto *entry = printer.findChild<QPlainTextEdit *>("entry");
+    entry->setPlainText("保留草稿");
+    printer.dispatch("startEdit", {{"id", 2}});
+    entry->setPlainText("尚未重印");
+    const auto before = model.state;
+    CHECK(visibleWindow("note-1") && model.pending()["sourceId"] == 2);
+    QList<QImage> previews;
+    for (const QString effect : {"crumple", "plane", "stardust", "shred"}) {
+        CHECK(pick(effect, "deleteEffect") == 0 && model.settings()["deleteEffect"] == effect);
+        auto *preview = visibleWindow("deletePreview");
+        CHECK(preview && preview->parentWidget() == panel &&
+              preview->windowFlags().testFlag(Qt::WindowTransparentForInput) &&
+              preview->windowFlags().testFlag(Qt::WindowDoesNotAcceptFocus));
+        for (auto *w : QApplication::topLevelWidgets())
+            CHECK(w == preview || !w->isVisible() || w->objectName() != "deletePreview");
+        const auto initial = preview->grab().toImage();
+        QPointer<QVariantAnimation> fx = preview->findChild<QVariantAnimation *>("paperMotion");
+        WAIT(fx && fx->state() == QAbstractAnimation::Running);
+        fx->setCurrentTime(fx->duration() / 2);
+        const auto frame = preview->grab().toImage();
+        CHECK(frame != initial && !previews.contains(frame) &&
+              frame.save(out.filePath(effect + "-preview.png")));
+        previews.append(frame);
+    }
+    WAIT(!visibleWindow("deletePreview"));
+    CHECK(pick("shred", "deleteEffect") == 0 && visibleWindow("deletePreview"));
+    panel->close();
+    WAIT(!visibleWindow("deletePreview"));
+    Model saved;
+    CHECK(model.state == before && saved.load(file) && saved.state == before);
+    CHECK(visibleWindow("note-1") && entry->toPlainText() == "尚未重印");
+    printer.dispatch("void");
+    CHECK(entry->toPlainText() == "保留草稿");
+
+    auto openSettings = [&](QString windowName, QString panelName) {
+        auto *source = visibleWindow(windowName);
+        CHECK(source && QTest::qWaitForWindowExposed(source));
+        QTest::mouseClick(source, Qt::RightButton, Qt::NoModifier, {35, 60});
+        CHECK(click(source, "settings"));
+        panel = visibleWindow(panelName);
+        CHECK(panel && QTest::qWaitForWindowExposed(panel));
+        return 0;
+    };
+    CHECK(openSettings("note-1", "note-settings-panel") == 0);
+    CHECK(pick("mint") == 0);
+    CHECK(model.note(1)["paper"] == "mint" && model.note(2)["paper"] == "white");
+    panel->close();
+    printer.dispatch("stackAll");
+    CHECK(openSettings("stack", "stack-settings-panel") == 0);
+    CHECK(field() && field()->currentText() == "混合");
+    CHECK(pick("ivory") == 0 && model.note(1)["paper"] == "ivory" && model.note(2)["paper"] == "ivory");
+    CHECK(pick(QString()) == 0 && field()->currentText() == "混合");
+    CHECK(model.note(1)["paper"] == "mint" && model.note(2)["paper"] == "white");
+    panel->close();
+    std::puts("Qt choice checks passed.");
+    return 0;
+}
+
+static int checkPaper(QJsonObject ticket, const QDir &screens) {
+    CHECK(!ticket.contains("skin") && !ticket.value("date").toBool() && ticket.value("barcode").toBool());
+    QList<QRect> checks;
+    int range = 0;
+    for (int skin = 0; skin < 4; ++skin) {
+        ticket["skin"] = skin;
+        int width = 0;
+        for (const QString size : {"s", "m", "l"}) {
+            ticket["size"] = size;
+            const auto paper = Paper::render(ticket, 1, 1.5, &checks, 0, &range);
+            const QRect bounds(QPoint(), paper.deviceIndependentSize().toSize());
+            CHECK(!paper.isNull() && bounds.width() > width && range == 0);
+            CHECK(checks.size() == 4 && !checks[0].isValid() && !checks[3].isValid());
+            CHECK(bounds.contains(checks[1]) && bounds.contains(checks[2]));
+            CHECK(checks[1].bottom() < checks[2].top());
+            if (size == "s") {
+                const auto image = paper.toImage();
+                for (int y : {2, image.height() - 3}) {
+                    int teeth = 0;
+                    bool inside = false;
+                    for (int x = 0; x < image.width(); ++x) {
+                        const bool opaque = qAlpha(image.pixel(x, y)) >= 128;
+                        teeth += opaque && !inside;
+                        inside = opaque;
+                    }
+                    CHECK(teeth == std::array{36, 29, 30, 28}[skin]);
+                }
+            }
+            width = bounds.width();
+        }
+    }
+    ticket["size"] = "s";
+    const auto plain = Paper::render(ticket, 1, 1);
+    ticket["date"] = true;
+    const auto dated = Paper::render(ticket, 1, 1);
+    CHECK(dated.toImage() != plain.toImage() && dated.save(screens.filePath("ticket-dated.png")));
+    ticket["barcode"] = false;
+    const auto noBarcode = Paper::render(ticket, 1, 1).toImage();
+    CHECK(!noBarcode.isNull() && noBarcode != dated.toImage());
+    ticket["paper"] = "mint";
+    CHECK(Paper::render(ticket, 1, 1).toImage() != noBarcode);
+    QList<QImage> fonts;
+    for (const QString font : {"mono", "type", "clean"}) {
+        ticket["font"] = font;
+        const auto image = Paper::render(ticket, 1, 1).toImage();
+        CHECK(!image.isNull() && !fonts.contains(image));
+        fonts.append(image);
+    }
+
+    QJsonArray lines;
+    for (int i = 1; i <= 40; ++i)
+        lines.append(
+            QJsonObject{{"text", QString("清单第 %1 项").arg(i)}, {"shape", "square"}, {"check", i != 40}});
+    ticket["lines"] = lines;
+    const int limit = dated.height();
+    const auto top = Paper::render(ticket, 1, 1, &checks, 0, &range, limit);
+    CHECK(range > 0 && checks.size() == lines.size() && top.rect().contains(checks.first()));
+    CHECK(!top.rect().intersects(checks.last()));
+    const auto bottom = Paper::render(ticket, 1, 1, &checks, range, nullptr, limit);
+    CHECK(bottom.size() == top.size() && bottom.toImage() != top.toImage() && checks.size() == lines.size());
+    CHECK(!bottom.rect().intersects(checks.first()) && bottom.rect().contains(checks.last()));
+    CHECK(bottom.save(screens.filePath("ticket-bottom.png")));
+    return 0;
+}
+
+// The real event loop also includes the first layout and the window handoff.
+static int timeMotion(Model &model, const QString &file, const QString &sample) {
+    Printer p(model, file);
+    p.openPrinter();
+    QTest::qWait(100);
+    QElapsedTimer clock;
+    int ticks = 0;
+    auto *fx = p.findChild<QVariantAnimation *>("printerMotion");
+    QSignalSpy end(fx, &QAbstractAnimation::finished);
+    QObject::connect(fx, &QVariantAnimation::valueChanged, &p, [&] { ++ticks; });
+    QObject::connect(fx, &QVariantAnimation::stateChanged, &p, [&](QAbstractAnimation::State now) {
+        if (now)
+            ticks = 0;
+        std::printf("  %d ms %s @ %lld (%d ticks)\n", fx->duration(), now ? "start" : "end", clock.elapsed(),
+                    ticks);
+    });
+    std::printf("refresh %.2f Hz, DPR %.2f\n", p.screen()->refreshRate(), p.devicePixelRatioF());
+    for (int skin : {0, 1, 2, 3}) {
+        p.dispatch("setting", {{"key", "skin"}, {"value", skin}});
+        p.findChild<QPlainTextEdit *>("entry")->setPlainText(sample);
+        QTest::qWait(50);
+        clock.start();
+        CHECK(click(&p, "print"));
+        std::printf("skin %d, print dispatch %lld\n", skin, clock.elapsed());
+        CHECK(end.wait(2500));
+        clock.restart();
+        CHECK(click(&p, "cutter") && end.wait(1500) && end.wait(1500));
+        auto *note = visibleWindow("note-1");
+        CHECK(note);
+        std::printf("  note visible @ %lld\n", clock.elapsed());
+        QTest::mouseClick(note, Qt::RightButton, Qt::NoModifier, {35, 60});
+        QSignalSpy shredded(note->findChild<QVariantAnimation *>("paperMotion"),
+                            &QAbstractAnimation::finished);
+        clock.restart();
+        CHECK(click(note, "trash") && shredded.wait(1500) && model.desktop().isEmpty());
+        std::printf("  shred complete @ %lld\n", clock.elapsed());
+    }
+    return 0;
+}
+
+// Seek the actual window animations without racing a disk write against the next frame.
+static int checkMotion(Model &model, const QString &file, const QString &sample, bool record) {
+    const QDir out(QCoreApplication::applicationDirPath() + "/../motion/qt");
+    auto save = [&](QWidget *window, const QString &part, int i) {
+        return !record ||
+               (out.mkpath(part) &&
+                window->grab().save(out.filePath(part + QString("/%1.png").arg(i, 3, 10, QChar('0')))));
+    };
+    auto render = [&](QWidget *window, QVariantAnimation *animation, const QString &part, int ms,
+                      int lead = 0) {
+        CHECK(animation->duration() == ms + lead);
+        if (record)
+            for (int i = 0; i <= qCeil(ms * .06); ++i) {
+                animation->setCurrentTime(lead + qMin(ms - 1, qRound(i * 1000. / 60)));
+                CHECK(save(window, part, i));
+            }
+        return 0;
+    };
+    auto finish = [](QVariantAnimation *fx) {
+        fx->resume();
+        fx->setCurrentTime(fx->duration());
+    };
+    Printer p(model, file);
+    p.openPrinter();
+    QTest::qWait(50);
+    auto *fx = p.findChild<QVariantAnimation *>("printerMotion");
+    auto *blade = button(&p, "cutter");
+    CHECK(fx && blade);
+    const auto origin = blade->pos();
+    const int travel = p.width() - 2 * (origin.x() + blade->width() / 2);
+    const int lead = qRound(2000. / p.screen()->refreshRate());
+    auto drag = [&](qreal distance) {
+        const QPointF global = p.mapToGlobal(origin + blade->rect().center()) + QPointF(distance, 0);
+        QMouseEvent e(QEvent::MouseMove, blade->mapFromGlobal(global), global, Qt::NoButton, Qt::LeftButton,
+                      Qt::NoModifier);
+        QApplication::sendEvent(blade, &e);
+    };
+    p.dispatch("print", {{"text", sample}});
+    fx->pause();
+    const QRect lip(p.width() / 2 - 4, art[0].paperTop() - 4, 8, 3);
+    const auto slot = p.grab(lip).toImage();
+    fx->setCurrentTime(17);
+    CHECK(p.grab(lip).toImage() != slot);
+    CHECK(render(&p, fx, "feed", 930) == 0);
+    fx->setCurrentTime(929);
+    CHECK(p.grab(lip).toImage() == slot);
+    CHECK(!blade->isEnabled() && !click(&p, "cutNow"));
+    finish(fx);
+    CHECK(blade->isEnabled());
+    QTest::mousePress(blade, Qt::LeftButton);
+    for (int i = 0; i <= 12; ++i) {
+        drag(100. * i / 12);
+        CHECK(save(&p, "drag", i));
+    }
+    QTest::mouseRelease(blade, Qt::LeftButton);
+    fx->pause();
+    CHECK(render(&p, fx, "spring", 350) == 0);
+    fx->setCurrentTime(238);
+    CHECK(blade->x() == origin.x() - 3);
+    fx->setCurrentTime(292);
+    CHECK(blade->x() == origin.x() + 2);
+    fx->setCurrentTime(340);
+    CHECK(blade->pos() == origin);
+    finish(fx);
+    QTest::mousePress(blade, Qt::LeftButton);
+    drag(.89 * travel);
+    QTest::mouseRelease(blade, Qt::LeftButton);
+    CHECK(fx->duration() == 350 && blade->isEnabled());
+    QTest::mousePress(blade, Qt::LeftButton);
+    CHECK(blade->pos() == origin);
+    QEvent lost(QEvent::UngrabMouse);
+    QApplication::sendEvent(blade, &lost);
+    QTest::mouseRelease(blade, Qt::LeftButton);
+    CHECK(fx->duration() == 350 && blade->isEnabled());
+    fx->setCurrentTime(350);
+
+    CHECK(click(&p, "cutter"));
+    fx->pause();
+    fx->setCurrentTime(lead);
+    CHECK(!blade->isEnabled() && blade->pos() == origin);
+    CHECK(render(&p, fx, "sweep", 325, lead) == 0);
+    fx->setCurrentTime(lead + 300);
+    CHECK(blade->x() == origin.x() + travel && model.desktop().isEmpty());
+    finish(fx);
+    fx->pause();
+    CHECK(render(&p, fx, "drop", 520) == 0);
+    fx->setCurrentTime(519);
+    CHECK(model.desktop().isEmpty() && blade->pos() == origin);
+    const auto landing =
+        p.mapToGlobal(QPoint((p.width() - Paper::width(0, "s")) / 2, art[0].paperTop() + 44));
+    finish(fx);
+    auto *note = visibleWindow("note-1");
+    CHECK(note && model.desktop().size() == 1 && note->mapToGlobal(QPoint(10, 30)) == landing);
+    p.findChild<QPlainTextEdit *>("entry")->clearFocus();
+    CHECK(!record || p.grab().save(out.filePath("after.png")));
+    CHECK(!record || note->grab().save(out.filePath("note.png")));
+    QTest::mouseClick(note, Qt::RightButton, Qt::NoModifier, {35, 60});
+    CHECK(click(note, "trash"));
+    auto *paper = note->findChild<QVariantAnimation *>("paperMotion");
+    CHECK(paper && paper->state() == QAbstractAnimation::Running);
+    paper->pause();
+    CHECK(render(note, paper, "shred", 540) == 0);
+    paper->setCurrentTime(270);
+    QList<QImage> midpoints{note->grab().toImage()};
+    paper->setCurrentTime(350);
+    const QImage pieces = note->grab().toImage();
+    int edgeAlpha = 0, middleAlpha = 0;
+    for (int x = 0; x < pieces.width(); ++x) {
+        edgeAlpha = qMax(edgeAlpha, qAlpha(pieces.pixel(x, pieces.height() - 1)));
+        middleAlpha = qMax(middleAlpha, qAlpha(pieces.pixel(x, pieces.height() / 2)));
+    }
+    CHECK(edgeAlpha < 12 && middleAlpha > 80);
+    paper->setCurrentTime(539);
+    CHECK(!model.note(1).isEmpty());
+    finish(paper);
+    CHECK(model.desktop().isEmpty() && !visibleWindow("note-1"));
+
+    int crumpleDuration = 0;
+    for (const QString effect : {"crumple", "plane", "stardust"}) {
+        p.dispatch("setting", {{"key", "deleteEffect"}, {"value", effect}});
+        CHECK(model.apply("print", {{"text", sample}}));
+        p.dispatch("cut");
+        note = visibleWindow("note-1");
+        CHECK(note);
+        QTest::mouseClick(note, Qt::RightButton, Qt::NoModifier, {35, 60});
+        CHECK(click(note, "trash") && !note->isEnabled());
+        paper = note->findChild<QVariantAnimation *>("paperMotion");
+        CHECK(paper && paper->state() == QAbstractAnimation::Running);
+        paper->pause();
+        const int duration = paper->duration();
+        if (effect == "crumple")
+            crumpleDuration = duration;
+        CHECK(render(note, paper, effect, duration) == 0);
+        paper->setCurrentTime(duration / 2);
+        const QImage frame = note->grab().toImage();
+        CHECK(!frame.isNull() && !midpoints.contains(frame));
+        if (effect == "crumple") {
+            p.dispatch("setting", {{"key", "deleteEffect"}, {"value", "shred"}});
+            CHECK(note->grab().toImage() == frame);
+        }
+        midpoints.append(frame);
+        paper->setCurrentTime(duration - 1);
+        const QImage last = note->grab().toImage();
+        CHECK(last != frame && !model.note(1).isEmpty());
+        for (int y = 0; y < last.height(); y += 3)
+            for (int x = 0; x < last.width(); x += 3)
+                CHECK(qAlpha(last.pixel(x, y)) < 12);
+        finish(paper);
+        CHECK(model.desktop().isEmpty() && !visibleWindow("note-1"));
+    }
+
+    p.dispatch("setting", {{"key", "deleteEffect"}, {"value", "shred"}});
+    for (int distance : {qCeil(.9 * travel), travel - 3}) {
+        p.dispatch("print", {{"text", sample}});
+        fx->setCurrentTime(930);
+        QTest::mousePress(blade, Qt::LeftButton);
+        drag(distance);
+        CHECK(blade->isEnabled() == (distance < travel - 3));
+        QTest::mouseRelease(blade, Qt::LeftButton);
+        CHECK(!blade->isEnabled() && fx->duration() == lead + 65 + 25);
+        fx->setCurrentTime(fx->duration());
+        fx->setCurrentTime(520);
+    }
+    auto deleteStack = [&](int duration, int frame, const QString &suffix) {
+        CHECK(model.desktop().size() == 2 && click(&p, "stack"));
+        auto *stack = visibleWindow("stack");
+        CHECK(stack);
+        QTest::mouseClick(stack, Qt::LeftButton, Qt::NoModifier, {145, 65});
+        const int id = model.stack().first().toObject()["id"].toInt();
+        auto *pulled = visibleWindow(QString("pulled-%1").arg(id));
+        CHECK(pulled);
+        QTest::mouseClick(stack, Qt::RightButton, Qt::NoModifier, {145, 65});
+        QTimer::singleShot(20, [] {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (box)
+                box->button(QMessageBox::Yes)->click();
+        });
+        CHECK(click(stack, "deleteStack"));
+        paper = stack->findChild<QVariantAnimation *>("paperMotion");
+        CHECK(paper && paper->duration() == duration && !pulled->isEnabled() && !stack->isEnabled());
+        paper->pause();
+        const QImage before = pulled->grab().toImage();
+        paper->setCurrentTime(frame);
+        CHECK(pulled->grab().toImage() != before && save(stack, "stack" + suffix, qRound(frame * .06)) &&
+              save(pulled, "pulled" + suffix, qRound(frame * .06)));
+        p.dispatch("unstack");
+        CHECK(model.stack().size() == 2);
+        finish(paper);
+        CHECK(model.desktop().isEmpty() && !visibleWindow("stack") && !pulled->isVisible());
+        return 0;
+    };
+    CHECK(deleteStack(540, 350, "") == 0);
+    p.dispatch("setting", {{"key", "deleteEffect"}, {"value", "crumple"}});
+    for (int i = 0; i < 2; ++i) {
+        CHECK(model.apply("print", {{"text", sample}}));
+        p.dispatch("cut");
+    }
+    CHECK(deleteStack(crumpleDuration, crumpleDuration / 2, "-crumple") == 0);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    QApplication app(argc, argv);
+    QApplication::setEffectEnabled(Qt::UI_AnimateCombo, false);
+    app.setStyle("Fusion");
+    app.setQuitOnLastWindowClosed(false);
+    app.setWindowIcon(QIcon(":/receipt.ico"));
+    const auto icon = app.windowIcon();
+    for (int size : {16, 20, 24, 32, 40, 48, 64, 128, 256}) {
+        CHECK(icon.availableSizes().contains(QSize(size, size)));
+        const auto image = icon.pixmap(QSize(size, size), 1.).toImage();
+        CHECK(image.size() == QSize(size, size) && qAlpha(image.pixel(0, 0)) == 0);
+    }
+    QTemporaryDir temp;
+    CHECK(temp.isValid());
+    const auto file = temp.filePath("data/receipts.json");
+    const QDir screens(QCoreApplication::applicationDirPath() + "/screens");
+    CHECK(screens.mkpath("."));
+    const QString sample = "周六清单\n☑ 整理照片\n○ 买咖啡豆\n16:30 取快递";
+    Model model;
+    CHECK(model.load(file) && model.settings().value("skin").toInt(-1) == 0);
+    CHECK(model.apply("setting", {{"key", "sound"}, {"value", false}}));
+    if (app.arguments().contains("--choices"))
+        return checkChoices(model, file);
+    if (app.arguments().contains("--timing"))
+        return timeMotion(model, file, sample);
+    Model demo = model;
+    CHECK(checkMotion(demo, temp.filePath("motion.json"), sample, app.arguments().contains("--motion")) == 0);
+    if (app.arguments().contains("--motion"))
+        return 0;
+    {
+        Printer printer(model, file);
+        printer.openPrinter();
+        QTest::qWait(100);
+        auto *entry = printer.findChild<QPlainTextEdit *>("entry");
+        auto *cutter = printer.findChild<QAbstractButton *>("cutter");
+        CHECK(printer.isVisible() && entry && cutter && !cutter->isEnabled());
+        CHECK(entry->toPlainText().isEmpty() && printer.grab().save(screens.filePath("default.png")));
+        entry->setPlainText(sample);
+        entry->clearFocus();
+        QList<QImage> versions;
+        int widths[4]{};
+        for (int skin : {1, 2, 3, 0}) {
+            CHECK(click(&printer, "settings"));
+            WAIT(visibleWindow("settings-panel") != nullptr);
+            auto *settings = visibleWindow("settings-panel");
+            CHECK(settings->parentWidget() == &printer);
+            QTest::qWait(60);
+            if (skin == 1)
+                CHECK(settings->grab().save(screens.filePath("settings.png")));
+            CHECK(click(settings, QString("skin-%1").arg(skin)));
+            WAIT(model.settings().value("skin").toInt(-1) == skin);
+            QTest::qWait(60);
+            if (auto *open = visibleWindow("settings-panel"))
+                open->close();
+            QTest::qWait(40);
+            CHECK(entry->toPlainText() == sample);
+            Model saved;
+            CHECK(saved.load(file) && saved.settings().value("skin").toInt(-1) == skin);
+            auto image = printer.grab().toImage();
+            CHECK(!image.isNull() && !versions.contains(image));
+            auto last = entry->textCursor();
+            last.movePosition(QTextCursor::End);
+            CHECK(entry->viewport()->rect().contains(entry->cursorRect(last).center()));
+            CHECK(image.save(screens.filePath(QString("skin-%1.png").arg(skin + 1))));
+            versions.append(image);
+            widths[skin] = printer.width();
+
+            auto *print = button(&printer, "print");
+            CHECK(print && print->isEnabled());
+            const auto resting = print->grab().toImage();
+            QTest::mousePress(print, Qt::LeftButton);
+            QTest::qWait(60);
+            CHECK(print->isDown() && print->grab().toImage() != resting);
+            CHECK(printer.grab().save(screens.filePath(QString("pressed-%1.png").arg(skin + 1))));
+            const QPoint outside(-1, print->rect().center().y());
+            QTest::mouseMove(print, outside);
+            QTest::mouseRelease(print, Qt::LeftButton, Qt::NoModifier, outside);
+            CHECK(!print->isDown() && model.pending().isEmpty() && entry->toPlainText() == sample);
+        }
+
+        const auto smallSize = printer.size();
+        for (const QString size : {"m", "l"}) {
+            printer.dispatch("setting", {{"key", "size"}, {"value", size}});
+            for (const int skin : {1, 2, 3, 0}) {
+                printer.dispatch("setting", {{"key", "skin"}, {"value", skin}});
+                CHECK(model.settings().value("size") == size && model.settings().value("skin") == skin);
+                CHECK(printer.width() > widths[skin] && entry->toPlainText() == sample);
+                widths[skin] = printer.width();
+                QList<QRect> occupied{entry->geometry()};
+                CHECK(printer.rect().contains(entry->geometry()));
+                for (const auto *name :
+                     {"settings", "list", "archive", "stack", "print", "minus", "power", "cutter"}) {
+                    const auto *key = button(&printer, name);
+                    CHECK(key && !key->size().isEmpty() && printer.rect().contains(key->geometry()));
+                    for (const auto &other : occupied)
+                        CHECK(!other.intersects(key->geometry()));
+                    occupied.append(key->geometry());
+                }
+                if (size == "m") {
+                    auto clean = printer.grab().toImage();
+                    printer.dispatch("setting", {{"key", "body"}, {"value", "mint"}});
+                    auto mint = printer.grab().toImage();
+                    CHECK(mint != clean && mint.save(screens.filePath(QString("mint-%1.png").arg(skin + 1))));
+                    printer.dispatch("setting", {{"key", "body"}, {"value", "original"}});
+                } else
+                    CHECK(printer.grab().save(screens.filePath(QString("wide-%1.png").arg(skin + 1))));
+            }
+        }
+        printer.dispatch("setting", {{"key", "size"}, {"value", "s"}});
+        CHECK(printer.size() == smallSize && model.settings().value("skin") == 0 &&
+              model.pending().isEmpty());
+
+        entry->setFocus();
+        QTest::keyClick(entry, Qt::Key_Return, Qt::ControlModifier);
+        CHECK(entry->isReadOnly() && !cutter->isEnabled());
+        CHECK(model.pending().value("text") == sample && model.desktop().isEmpty());
+        WAIT(cutter->isEnabled());
+        CHECK(printer.grab().save(screens.filePath("printed.png")));
+        const auto pending = model.pending();
+        CHECK(click(&printer, "settings"));
+        WAIT(visibleWindow("settings-panel") != nullptr);
+        QTest::qWait(60);
+        auto *panel = visibleWindow("settings-panel");
+        for (const int skin : {1, 2, 3, 0}) {
+            const auto key = QString("skin-%1").arg(skin);
+            CHECK(click(panel, key));
+            WAIT(model.settings().value("skin") == skin);
+            QTest::qWait(60);
+            CHECK(visibleWindow("settings-panel") == panel);
+            CHECK(button(panel, key) && button(panel, key)->isChecked());
+            CHECK(entry->isReadOnly() && entry->toPlainText() == sample);
+            CHECK(model.pending() == pending && model.state.value("next") == 1);
+            CHECK(cutter->isVisible() && cutter->isEnabled());
+            CHECK(printer.grab().save(screens.filePath(QString("paper-%1.png").arg(skin + 1))));
+            if (skin == 3)
+                CHECK(panel->grab().save(screens.filePath("settings-dark.png")));
+        }
+        panel->close();
+        QTest::qWait(40);
+        const QPoint initial = cutter->pos();
+        QTest::mousePress(cutter, Qt::LeftButton);
+        QTest::mouseMove(cutter, cutter->rect().center() + QPoint(40, 0));
+        CHECK(cutter->x() > initial.x() + 30);
+        CHECK(printer.grab().save(screens.filePath("sliding.png")));
+        QTest::mouseRelease(cutter, Qt::LeftButton);
+        QTest::qWait(400);
+        WAIT(cutter->pos() == initial);
+        CHECK(!model.pending().isEmpty() && model.state.value("next") == 1);
+        CHECK(click(&printer, "cutter"));
+        WAIT(visibleWindow("note-1") != nullptr);
+        CHECK(model.pending().isEmpty() && model.state.value("next") == 2 && entry->toPlainText().isEmpty());
+        const auto first = model.note(1);
+        auto *note = visibleWindow("note-1");
+        CHECK(note->grab().save(screens.filePath("note.png")));
+        auto ticket = first;
+        ticket["language"] = model.settings().value("language");
+        CHECK(checkPaper(ticket, screens) == 0);
+        ticket["skin"] = model.settings().value("skin");
+        QList<QRect> checks;
+        Paper::render(ticket, 1, note->devicePixelRatioF(), &checks);
+        CHECK(checks.size() == 4);
+        for (int line : {1, 2}) {
+            const QPoint hit = QPoint(10, 30) + checks.at(line).center();
+            CHECK(checks.at(line).isValid() && note->rect().contains(hit));
+            const auto checked = [&] {
+                return model.note(1).value("lines").toArray().at(line).toObject().value("check");
+            };
+            const auto original = checked();
+            QTest::mouseClick(note, Qt::LeftButton, Qt::NoModifier, hit);
+            CHECK(checked() == !original.toBool());
+            QTest::mouseClick(note, Qt::LeftButton, Qt::NoModifier, hit);
+            CHECK(model.note(1) == first);
+        }
+        entry->setPlainText("未打印草稿");
+        QTest::mouseClick(note, Qt::RightButton);
+        CHECK(click(note, "edit"));
+        WAIT(model.pending().value("editing").toBool());
+        CHECK(!visibleWindow("note-1") && entry->toPlainText() == sample);
+        CHECK(printer.grab().save(screens.filePath("editing.png")));
+        entry->setPlainText("取消这条修改");
+        CHECK(click(&printer, "void"));
+        WAIT(visibleWindow("note-1") != nullptr);
+        CHECK(model.note(1) == first && entry->toPlainText() == "未打印草稿");
+        printer.dispatch("archive", {{"id", 1}});
+        WAIT(!visibleWindow("note-1"));
+        CHECK(model.desktop().isEmpty() && model.note(1).value("archived").toBool());
+        CHECK(click(&printer, "archive"));
+        WAIT(visibleWindow("archive-panel") != nullptr);
+        auto *archive = visibleWindow("archive-panel");
+        QTest::qWait(60);
+        CHECK(archive->grab().save(screens.filePath("archive.png")));
+        archive->close();
+        printer.dispatch("restore", {{"id", 1}});
+        WAIT(visibleWindow("note-1") != nullptr);
+        entry->setPlainText("第二张票");
+        CHECK(click(&printer, "print"));
+        WAIT(cutter->isEnabled());
+        CHECK(click(&printer, "cutter"));
+        WAIT(visibleWindow("note-2") != nullptr);
+        CHECK(click(&printer, "stack"));
+        WAIT(visibleWindow("stack") != nullptr);
+        CHECK(model.stack().size() == 2 && !visibleWindow("note-1") && !visibleWindow("note-2"));
+        CHECK(visibleWindow("stack")->grab().save(screens.filePath("stack.png")));
+        CHECK(click(&printer, "stack"));
+        WAIT(visibleWindow("note-1") && visibleWindow("note-2"));
+        CHECK(model.stack().isEmpty() && !visibleWindow("stack"));
+        CHECK(click(&printer, "minus"));
+        CHECK(model.state.value("collapsed").toBool() && printer.size() == QSize(48, 160));
+        CHECK(click(&printer, "dock"));
+        CHECK(!model.state.value("collapsed").toBool() && entry->isVisible());
+        printer.dispatch("setting", {{"key", "skin"}, {"value", 3}});
+        CHECK(click(&printer, "power"));
+        CHECK(!printer.isVisible() && visibleWindow("note-1") && visibleWindow("note-2"));
+    }
+
+    Model reopened;
+    CHECK(reopened.load(file));
+    CHECK(reopened.settings().value("skin") == 3 && !reopened.settings().value("sound").toBool());
+    CHECK(reopened.desktop().size() == 2 && reopened.state.value("next") == 3);
+    CHECK(Model::toText(reopened.note(1).value("lines").toArray()) == sample);
+    {
+        Printer printer(reopened, file);
+        printer.openPrinter();
+        QTest::qWait(100);
+        CHECK(click(&printer, "settings"));
+        WAIT(visibleWindow("settings-panel") != nullptr);
+        QTest::qWait(60);
+        auto *panel = visibleWindow("settings-panel");
+        CHECK(button(panel, "skin-3") && button(panel, "skin-3")->isChecked());
+        auto *scroll = panel->findChild<QScrollArea *>("content");
+        CHECK(scroll);
+        // Settings changes are silent. Open and close the panel only while muted.
+        for (bool enabled : {true, false}) {
+            auto *sound = button(panel, "sound");
+            CHECK(sound && sound->isChecked() != enabled);
+            scroll->ensureWidgetVisible(sound);
+            CHECK(click(panel, "sound"));
+            WAIT(reopened.settings().value("sound") == enabled);
+            QTest::qWait(60);
+            CHECK(button(panel, "sound") && button(panel, "sound")->isChecked() == enabled);
+        }
+        panel->close();
+        Model saved;
+        CHECK(saved.load(file) && saved.settings().value("sound") == false);
+    }
+    std::puts("Qt UI checks passed.");
+    return 0;
+}

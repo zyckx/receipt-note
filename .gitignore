@@ -1,0 +1,50 @@
+# CMake、Qt 和 Windows 构建产物
+/build/
+/dist/
+/ON/
+/out/
+/cmake-build-*/
+/.vs/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+build.ninja
+.ninja_*
+/.qt/
+/skins/
+*_autogen/
+*.exe
+*.dll
+*.lib
+*.obj
+*.pdb
+*.ilk
+*.res
+
+# 便携版在程序所在目录保存小票和设置
+data/
+receipts.json*
+*.user
+
+# 本地备份和打包文件
+backup/
+backups/
+*.bak
+*.zip
+
+# 原版安装包、提取文件和生成的对照资料
+/original/
+/reference/
+/原版界面对照.html
+/output/*
+
+# bake_skins 直接读取四张外壳原稿
+!/output/外壳方案/
+/output/外壳方案/*
+!/output/外壳方案/0[1-4]-*.png
+!/output/外壳方案/四款对照.html
+!/output/Qt实机/
+/output/Qt实机/*
+!/output/Qt实机/应用图标.png

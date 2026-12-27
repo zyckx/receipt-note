@@ -1,0 +1,115 @@
+#include "model.h"
+
+#include <QFile>
+#include <QJsonDocument>
+#include <QTemporaryDir>
+#include <cstdio>
+
+#define CHECK(...)                                                                                           \
+    do {                                                                                                     \
+        if (!(__VA_ARGS__)) {                                                                                \
+            std::fprintf(stderr, "model_test:%d: %s\n", __LINE__, #__VA_ARGS__);                             \
+            return 1;                                                                                        \
+        }                                                                                                    \
+    } while (false)
+
+int main() {
+    QTemporaryDir dir;
+    CHECK(dir.isValid());
+    const QString path = dir.filePath("data/receipts.json");
+    Model m;
+    CHECK(m.load(path));
+    CHECK(m.settings().value("skin") == 0 && m.settings().value("language") == "zh-CN");
+    CHECK(m.settings().value("deleteEffect") == "shred");
+    CHECK(m.state.value("pending").isNull() && m.note(999).isEmpty());
+    CHECK(Model::paperWidth("s") == 202 && Model::paperWidth("m") == 242 && Model::paperWidth("l") == 290);
+    auto set = [&](const QString &key, const QJsonValue &value) {
+        return m.apply("setting", {{"key", key}, {"value", value}});
+    };
+    auto print = [&](const QString &text) { return m.apply("print", {{"text", text}}); };
+    auto cut = [&] { return m.apply("cut", {{"pos", QJsonObject{{"x", 120}, {"y", 240}}}}); };
+    CHECK(!print("  ") && print(QString(601, u'票')));
+    CHECK(m.pending().value("text").toString().size() == 600);
+    CHECK(!print("again") && m.pending().value("id").isNull() && m.apply("void"));
+    CHECK(m.state.value("next") == 1);
+    CHECK(print("- [x] 一\n( ) 二\n三\n\n* [X] 四\n✓ 五"));
+    CHECK(Model::toText(m.pending().value("lines").toArray()) == "☑ 一\n○ 二\n三\n\n☑ 四\n☑ 五");
+    CHECK(m.apply("edit") && !cut() && print("[x] 一\n( ) 二\n三"));
+    const auto formatted = Model::formatSelection("☑ 一\n○ 二\n三", 0, 8, "circle");
+    CHECK(formatted == QJsonObject{{"text", "◉ 一\n○ 二\n三"}, {"start", 0}, {"end", 7}});
+    CHECK(Model::formatSelection("甲\n乙", 0, 0, "number") ==
+          QJsonObject{{"text", "1. 甲\n乙"}, {"start", 4}, {"end", 4}});
+    CHECK(cut() && !cut() && m.state.value("next") == 2);
+    CHECK(!m.apply("toggle", {{"id", 1}, {"index", 2}}));
+    CHECK(m.apply("toggle", {{"id", 1}, {"index", 1}}));
+    CHECK(Model::toText(m.note(1).value("lines").toArray()) == "☑ 一\n◉ 二\n三");
+    CHECK(m.apply("position", {{"id", 1}, {"pos", QJsonObject{{"x", -42.5}, {"y", 91.9}}}}));
+    const auto original = m.note(1);
+    CHECK(original.value("pos") == QJsonObject{{"x", -42}, {"y", 92}});
+    CHECK(m.apply("startEdit", {{"id", 1}}) && m.desktop().isEmpty());
+    CHECK(!m.apply("delete", {{"id", 1}}) && !print(QString(601, u'x')));
+    CHECK(m.apply("void") && m.note(1) == original);
+    CHECK(m.apply("startEdit", {{"id", 1}}) && print("改稿") && cut());
+    CHECK(m.note(1).value("created") == original.value("created") &&
+          m.note(1).value("pos") == original.value("pos"));
+    CHECK(m.state.value("next") == 2 && Model::toText(m.note(1).value("lines").toArray()) == "改稿");
+
+    CHECK(print("新票") && set("size", "l") && !set("size", "xl"));
+    CHECK(set("date", true) && m.pending().value("date").toBool() && !m.note(1).value("date").toBool());
+    CHECK(m.pending().value("size") == "l" && m.note(1).value("size") == "s");
+    for (const auto effect : {"shred", "plane", "stardust", "crumple"})
+        CHECK(set("deleteEffect", effect) && m.settings().value("deleteEffect") == effect);
+    CHECK(!set("deleteEffect", "unknown") && m.settings().value("deleteEffect") == "crumple");
+    CHECK(!m.pending().contains("deleteEffect") && !m.note(1).contains("deleteEffect"));
+    CHECK(!set("skin", -1) && !set("skin", 4) && !set("skin", "1"));
+    for (int i : {1, 2, 3, 0}) {
+        CHECK(set("skin", i) && m.save(path));
+        Model reopened;
+        CHECK(reopened.load(path));
+        CHECK(reopened.state == m.state && reopened.settings().value("skin").toInt(-1) == i);
+        CHECK(!reopened.pending().contains("skin") && !reopened.note(1).contains("skin"));
+    }
+    CHECK(cut() && m.apply("noteSetting", {{"id", 2}, {"key", "paper"}, {"value", "mint"}}));
+    CHECK(m.apply("stackAll") && m.state.value("stackPos") == original.value("pos"));
+    CHECK(print("第三张") && cut() && m.stack().size() == 3);
+    CHECK(m.apply("stackSetting", {{"key", "paper"}, {"value", "blue-red"}}));
+    CHECK(m.note(1).value("paper") == "blue-red" && m.note(2).value("paper") == "blue-red");
+    CHECK(m.save(path) && m.load(path));
+    CHECK(m.apply("stackSetting", {{"key", "paper"}, {"restoreOriginal", true}}));
+    CHECK(m.note(1).value("paper") == "white" && m.note(2).value("paper") == "mint");
+    CHECK(m.apply("archiveStack") && m.stack().isEmpty() && m.apply("restoreAll") && m.stack().size() == 3);
+    CHECK(m.apply("archiveStack") && print("堆外") && cut() && m.stack().isEmpty());
+    CHECK(m.apply("collect") && m.apply("restoreAll") && m.stack().isEmpty() && m.desktop().size() == 4);
+    CHECK(m.apply("stackAll") && m.apply("deleteStack", {{"ids", QJsonArray{1, 3}}}));
+    CHECK(m.state.value("stackIds") == QJsonArray{2, 4} && m.apply("unstack"));
+    CHECK(m.state.value("stackOriginal").toObject().isEmpty());
+    CHECK(m.apply("archive", {{"id", 4}}) && m.apply("deleteArchived") && m.state.value("next") == 5);
+    CHECK(m.desktop().size() == 1 && m.apply("delete", {{"id", 2}}) && m.state.value("next") == 1);
+
+    QFile f(path);
+    auto replace = [&](const QByteArray &data) {
+        CHECK(f.open(QIODevice::WriteOnly));
+        CHECK(f.write(data) == data.size());
+        f.close();
+        return 0;
+    };
+    CHECK(!replace(R"({"version":2,"settingsDefaults":1,"settings":{"language":"ja"},"notes":[]})"));
+    CHECK(m.load(path) && m.settings()["language"] == "ja" && m.settings()["deleteEffect"] == "shred");
+    const QByteArray old = R"({"version":1,"settings":{"language":"ja","paper":"grey","decoration":"clip"},
+        "notes":[{"id":6,"lines":[{"text":"a","check":null}]}],"stackIds":[6,6,7]})";
+    CHECK(!replace(old) && m.load(path));
+    CHECK(QFile::exists(path + ".v1-backup"));
+    CHECK(m.settings() == Model().settings() && m.state.value("next") == 7);
+    CHECK(m.note(6).value("size") == "m" && m.note(6).value("decoration") == "tape");
+    CHECK(m.note(6).value("paper") == "white" && m.state.value("stackIds") == QJsonArray{6});
+    const auto before = m.state;
+    QString error;
+    for (const auto &bad : {QByteArray("{"), QByteArray(R"({"notes":[{"id":1}]})"), QByteArray("[]")}) {
+        CHECK(!replace(bad) && !m.load(path, &error) && !error.isEmpty() && m.state == before);
+        CHECK(f.open(QIODevice::ReadOnly) && f.readAll() == bad);
+        f.close();
+    }
+    CHECK(!m.save(dir.path(), &error) && !error.isEmpty());
+    std::puts("Model checks passed.");
+    return 0;
+}

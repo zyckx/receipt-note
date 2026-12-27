@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Receipt Note 外壳对照</title>
+<style>
+  * { box-sizing: border-box }
+  body {
+    margin: 0;
+    min-height: 100svh;
+    padding: 24px 2vw;
+    display: grid;
+    align-content: center;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 32px 1.2vw;
+    background: #f5f6f4;
+    font: 14px/22px "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  }
+  a {
+    display: grid;
+    grid-template-rows: 1fr auto;
+    align-items: center;
+    gap: 14px;
+    color: #313933;
+    text-align: center;
+    text-decoration: none;
+    cursor: zoom-in;
+  }
+  a:focus-visible { outline: 2px solid #286955; outline-offset: 4px }
+  img { display: block; width: 100%; max-height: calc(100svh - 92px); object-fit: contain }
+  b { margin-right: 10px; font: 13px Consolas, monospace; color: #586a60 }
+  @media (max-width: 1080px) {
+    body { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 2vw }
+    img { max-height: none }
+  }
+  @media (max-width: 600px) {
+    body { grid-template-columns: 1fr; padding: 16px }
+  }
+</style>
+<a href="01-德系工业.png"><img src="01-德系工业.png" alt=""><span><b>01</b>德系工业</span></a>
+<a href="02-日系文具.png"><img src="02-日系文具.png" alt=""><span><b>02</b>日系文具</span></a>
+<a href="03-银铝极简.png"><img src="03-银铝极简.png" alt=""><span><b>03</b>银铝极简</span></a>
+<a href="04-复古电子.png"><img src="04-复古电子.png" alt=""><span><b>04</b>复古电子</span></a>
+</html>
