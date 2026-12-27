@@ -246,6 +246,8 @@ Printer::Printer(Model &state, QString file)
     key("cutter", [this] { cut(); });
     keys["cutter"]->installEventFilter(this);
     keys["cutter"]->setCursor(Qt::OpenHandCursor);
+    rail->installEventFilter(this);
+    rail->setCursor(Qt::OpenHandCursor);
     connect(entry, &QPlainTextEdit::textChanged, this, [this] {
         if (!entry->isReadOnly()) {
             auto text = entry->toPlainText();
@@ -340,6 +342,10 @@ void Printer::cue(const QString &name) {
     if (model.settings().value("sound").toBool())
         audio.play(name);
 }
+void Printer::printerCue(const QString &name) {
+    if (model.settings().value("sound").toBool())
+        audio.play(name, model.printerSound());
+}
 void Printer::installTray() {
     tray.setIcon(QApplication::windowIcon());
     tray.setToolTip("Receipt Note");
@@ -403,6 +409,8 @@ void Printer::dispatch(QString type, QJsonObject args) {
         }
         if (args["key"] == "sound" && !args["value"].toBool())
             stopCues();
+        if (args["key"] == "skin")
+            stopSoundPreview();
     }
     if (type == "cut" || type == "void") {
         entry->setReadOnly(false);
@@ -427,7 +435,7 @@ void Printer::dispatch(QString type, QJsonObject args) {
         cue("tear");
     if (type == "print") {
         scroll = 0;
-        cue("print");
+        printerCue("print");
     }
     // Show the new window at the last falling frame before shrinking the printer.
     if (type == "cut")
@@ -536,6 +544,7 @@ void Printer::layoutMachine() {
         b->setProperty("used", false);
     bool stacked = !model.stack().isEmpty();
     QString stackIcon = stacked ? "unstack" : "stack", stackName = stacked ? "取消叠放" : "一键叠放";
+    rail->setVisible(!collapsed() && hasPaper);
     if (collapsed()) {
         setFixedSize(48, 160);
         button("dock", "展开主机", {8, 8, 32, 32}, "dock");
@@ -581,6 +590,8 @@ void Printer::layoutMachine() {
         auto blade = a.map(a.blade).center().toPoint();
         travel = w - 2 * (blade.x() - 12);
         button("cutter", "点击或向右滑动切纸", {blade.x() - 21 + qRound(cutX), blade.y() - 15, 42, 30}, {});
+        rail->setGeometry(blade.x() - 21, blade.y() - 12, travel + 42, 24);
+        rail->setToolTip(keys["cutter"]->toolTip());
         keys["cutter"]->setEnabled(hasPaper && (motion == Idle || motion == Return));
         keys["minus"]->setEnabled(!busy);
         keys["power"]->setEnabled(!busy);
@@ -684,36 +695,38 @@ bool Printer::eventFilter(QObject *o, QEvent *e) {
                 return true;
             }
         }
-    } else if (o == keys.value("cutter")) {
+    } else if (o == keys.value("cutter") || o == rail) {
+        if (o != rail && e->type() == QEvent::EnabledChange)
+            rail->setEnabled(keys["cutter"]->isEnabled());
         if (e->type() == QEvent::MouseButtonPress &&
             static_cast<QMouseEvent *>(e)->button() == Qt::LeftButton && printed() &&
             (motion == Idle || motion == Return)) {
-            startX = static_cast<QMouseEvent *>(e)->globalPosition().x();
+            const auto *mouse = static_cast<QMouseEvent *>(e);
+            startX = mouse->globalPosition().x();
             dragging = true;
             moved = false;
             frame.stop();
             motion = Idle;
-            cutterAt(0);
+            from = o == rail ? qBound(0., mouse->position().x() - 21, qreal(travel)) : 0.;
+            cutterAt(from);
             keys["cutter"]->setCursor(Qt::ClosedHandCursor);
+            rail->setCursor(Qt::ClosedHandCursor);
             keys["cutter"]->setDown(true);
             return true;
         }
-        if (e->type() == QEvent::MouseMove && dragging) {
+        const bool release = e->type() == QEvent::MouseButtonRelease &&
+                             static_cast<QMouseEvent *>(e)->button() == Qt::LeftButton;
+        if (dragging && (e->type() == QEvent::MouseMove || release)) {
             const qreal delta = static_cast<QMouseEvent *>(e)->globalPosition().x() - startX;
             if (qAbs(delta) > 5)
                 moved = true;
-            cutterAt(qBound(0., delta, qreal(travel)));
-            if (moved && cutX >= travel - 3)
+            cutterAt(qBound(0., from + delta, qreal(travel)));
+            if (release || (moved && cutX >= travel - 3))
                 releaseCutter(false);
             return true;
         }
         if (dragging && (e->type() == QEvent::UngrabMouse || e->type() == QEvent::Hide))
             releaseCutter(true);
-        if (dragging && e->type() == QEvent::MouseButtonRelease &&
-            static_cast<QMouseEvent *>(e)->button() == Qt::LeftButton) {
-            releaseCutter(false);
-            return true;
-        }
     }
     return QWidget::eventFilter(o, e);
 }
@@ -721,6 +734,7 @@ void Printer::releaseCutter(bool cancel) {
     dragging = false;
     keys["cutter"]->setDown(false);
     keys["cutter"]->setCursor(Qt::OpenHandCursor);
+    rail->setCursor(Qt::OpenHandCursor);
     if (cancel || (moved && cutX < .9 * travel))
         start(Return, 350);
     else
@@ -731,7 +745,7 @@ void Printer::cut() {
         return;
     for (const auto key : {"cutter", "cutNow", "edit", "void", "minus", "power"})
         keys[key]->setEnabled(false);
-    cue("cutter");
+    printerCue("cutter");
     // Two animation frames between the latch sound and the blade's first movement.
     sweepDelay = qRound(2000. / screen()->refreshRate());
     start(Sweep, sweepDelay + qMax(65, qRound(300. * (1. - cutX / travel))) + 25);
@@ -758,7 +772,7 @@ void Printer::finishMotion() {
     const Motion end = motion;
     motion = Idle;
     if (end == Sweep) {
-        cue("tear");
+        printerCue("tear");
         start(Drop, 520);
     } else if (end == Drop) {
         cutterAt(0);

@@ -36,6 +36,7 @@ class Printer : public QWidget {
     Notes notes;
     CueContext audio;
     ReceiptEntry *entry;
+    QWidget *rail = new QWidget(this);
     QHash<QString, Key *> keys;
     QHash<QString, QPointer<QWidget>> panels;
     QSystemTrayIcon tray;
@@ -65,6 +66,7 @@ class Printer : public QWidget {
     void cut();
     void print();
     void cue(const QString &name);
+    void printerCue(const QString &name);
     void place(bool dockChanged = false);
     void updateMenu();
     void populate(QWidget *window);

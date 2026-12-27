@@ -3,6 +3,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
+#include <QStringList>
 
 class Model {
   public:
@@ -16,6 +17,8 @@ class Model {
     QJsonArray desktop() const;
     QJsonArray stack() const;
     QJsonObject settings() const { return state.value("settings").toObject(); }
+    static const QStringList printerSounds;
+    int printerSound() const;
     QJsonObject pending() const { return state.value("pending").toObject(); }
 
     static int paperWidth(const QString &size);

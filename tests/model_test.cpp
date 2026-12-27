@@ -24,6 +24,8 @@ int main() {
     CHECK(m.load(path));
     CHECK(m.settings().value("skin") == 0 && m.settings().value("language") == "zh-CN");
     CHECK(m.settings().value("deleteEffect") == "shred");
+    CHECK(m.settings().value("printerSound") == "auto" && m.printerSound() == 0);
+    CHECK(Model::printerSounds.size() == skinCount);
     CHECK(m.state.value("pending").isNull() && m.note(999).isEmpty());
     CHECK(Model::paperWidth("s") == 202 && Model::paperWidth("m") == 242 && Model::paperWidth("l") == 290);
     auto set = [&](const QString &key, const QJsonValue &value) {
@@ -66,11 +68,15 @@ int main() {
     CHECK(!m.pending().contains("deleteEffect") && !m.note(1).contains("deleteEffect"));
     CHECK(!set("skin", -1) && !set("skin", skinCount) && !set("skin", "1"));
     const auto pending = m.pending(), first = m.note(1);
+    CHECK(!set("printerSound", "unknown") && !set("printerSound", 0));
     for (int i = skinCount - 1; i >= 0; --i) {
-        CHECK(set("skin", i) && m.save(path));
+        CHECK(set("skin", i) && m.printerSound() == i);
+        const int manual = (i + 1) % skinCount;
+        CHECK(set("printerSound", Model::printerSounds[manual]) && m.save(path));
         Model reopened;
         CHECK(reopened.load(path));
         CHECK(reopened.state == m.state && reopened.settings().value("skin").toInt(-1) == i);
+        CHECK(reopened.printerSound() == manual && set("printerSound", "auto"));
         CHECK(reopened.pending() == pending && reopened.note(1) == first);
         CHECK(!reopened.pending().contains("skin") && !reopened.note(1).contains("skin"));
     }
@@ -117,6 +123,7 @@ int main() {
     };
     CHECK(!replace(R"({"version":2,"settingsDefaults":1,"settings":{"language":"ja"},"notes":[]})"));
     CHECK(m.load(path) && m.settings()["language"] == "ja" && m.settings()["deleteEffect"] == "shred");
+    CHECK(m.settings()["printerSound"] == "auto");
     const QByteArray old = R"({"version":1,"settings":{"language":"ja","paper":"grey","decoration":"clip"},
         "notes":[{"id":6,"lines":[{"text":"a","check":null}]}],"stackIds":[6,6,7]})";
     CHECK(!replace(old) && m.load(path));

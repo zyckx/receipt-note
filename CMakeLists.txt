@@ -16,7 +16,7 @@ endif()
 set(sources src/model.cpp src/paper.cpp src/themes.h src/patterns.cpp src/illustrations.cpp src/landscapes.cpp
     src/notes.cpp src/paper.h src/disposal.cpp src/plane.cpp src/ui.cpp
     src/skin.cpp src/devices.cpp src/radio.cpp src/typewriter.cpp src/printer.cpp
-    src/panels.cpp src/choice.cpp src/choice.h src/sound.cpp)
+    src/panels.cpp src/choice.cpp src/choice.h src/sound.cpp src/printersounds.cpp)
 add_library(receipt_ui STATIC ${sources})
 target_include_directories(receipt_ui PUBLIC src)
 target_link_libraries(receipt_ui PUBLIC Qt6::Widgets winmm)
@@ -50,7 +50,7 @@ if(RECEIPT_TESTS)
     target_include_directories(model_test PRIVATE src)
     target_link_libraries(model_test PRIVATE Qt6::Core)
     add_test(NAME model COMMAND model_test)
-    add_executable(sound_test tests/sound_test.cpp src/sound.cpp)
+    add_executable(sound_test tests/sound_test.cpp src/sound.cpp src/printersounds.cpp)
     target_include_directories(sound_test PRIVATE src)
     target_link_libraries(sound_test PRIVATE Qt6::Core winmm)
     add_test(NAME sound COMMAND sound_test)

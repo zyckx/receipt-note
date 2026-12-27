@@ -137,6 +137,8 @@ void Printer::panel(QString mode, int id) {
     connect(p, &QDialog::finished, this, [this, p, mode] {
         if (panels.value(mode) == p)
             panels.remove(mode);
+        if (mode == "settings")
+            stopSoundPreview();
         cue("close");
     });
     auto *owner = global || archive ? this : notes.windowFor(id);
@@ -145,7 +147,7 @@ void Printer::panel(QString mode, int id) {
     p->setFixedSize(global    ? 406
                     : archive ? 366
                               : 347,
-                    qMin(area.height() - 12, global    ? 728
+                    qMin(area.height() - 12, global    ? 764
                                              : archive ? 510
                                                        : 430));
     populate(p);
@@ -336,6 +338,8 @@ void Printer::populate(QWidget *window) {
                          {{"id", id}, {"key", key}, {"value", v}, {"restoreOriginal", restore}});
                 if (key == "deleteEffect")
                     notes.previewDeletion(window);
+                if (key == "printerSound")
+                    printerCue("printerPreview");
             };
             if (values.isEmpty()) {
                 if (originalMixed && !mixed)
@@ -350,6 +354,14 @@ void Printer::populate(QWidget *window) {
                 row->addWidget(flag);
                 desc->setBuddy(flag);
             } else {
+                if (key == "printerSound") {
+                    auto *play = push(row, "试听", [this] { printerCue("printerPreview"); });
+                    play->setObjectName("previewSound");
+                    play->setIcon(symbol("play", s.ink));
+                    play->setIconSize({14, 14});
+                    play->setFixedHeight(29);
+                    play->setEnabled(settings.value("sound").toBool());
+                }
                 auto *combo = new Choice(skin);
                 combo->setObjectName(key);
                 combo->setAccessibleName(label(name));
@@ -373,6 +385,10 @@ void Printer::populate(QWidget *window) {
                    {"简体中文", "繁體中文", "English", "日本語"});
             option("body", "机身颜色", {"original", "snow", "black", "mint", "pink", "lavender", "yellow"},
                    {"原色", "雪白", "黑色", "薄荷绿", "粉色", "薰衣草", "奶油黄"});
+            option("sound", "声音");
+            QStringList sounds{"热敏走纸", "柔和胶辊", "精密伺服", "针式点阵", "磁带走带", "像素脉冲", "重型棘轮", "机械打字"};
+            sounds.prepend(label("跟随皮肤") + " · " + label(sounds.at(skin)));
+            option("printerSound", "打印与切纸", QStringList{"auto"} + Model::printerSounds, sounds);
             option("deleteEffect", "删除动画", {"shred", "crumple", "plane", "stardust"},
                    {"碎纸机", "揉纸入桶", "纸飞机", "星尘消散"});
         }
@@ -409,8 +425,6 @@ void Printer::populate(QWidget *window) {
         option("date", "显示日期时间");
         option("barcode", "显示条形码");
         option("alwaysOnTop", "始终置顶");
-        if (global)
-            option("sound", "声音");
     }
     list->addStretch();
     scroll->setWidget(content);

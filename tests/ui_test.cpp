@@ -19,6 +19,7 @@
 #include <QSet>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QWindow>
 #include <array>
 #include <climits>
 #include <cstdio>
@@ -111,6 +112,8 @@ static int checkChoices(Model &model, const QString &file) {
             CHECK(click(panel, QString("skin-%1").arg(skin)));
         QTest::qWait(100);
         CHECK(model.settings()["skin"] == skin && field() && field()->currentData() == "white");
+        CHECK(field("printerSound") && field("printerSound")->count() == skinCount + 1);
+        CHECK(field("printerSound")->currentData() == "auto" && model.printerSound() == skin);
         auto save = [&](QWidget *window, QString name) {
             return window->grab().save(out.filePath(name + QString("-%1.png").arg(skin)));
         };
@@ -243,6 +246,27 @@ static int checkChoices(Model &model, const QString &file) {
     entry->setPlainText("尚未重印");
     const auto before = model.state;
     CHECK(visibleWindow("note-1") && model.pending()["sourceId"] == 2);
+    // Let the pending edit finish activating the printer before switching back to settings.
+    CHECK(QTest::qWaitForWindowActive(&printer));
+    panel->activateWindow();
+    CHECK(QTest::qWaitForWindowActive(panel));
+    CHECK(!click(panel, "previewSound") && click(panel, "sound"));
+    QTest::qWait(100);
+    CHECK(model.settings()["sound"].toBool() && click(panel, "previewSound"));
+    CHECK(panel->grab().save(out.filePath("sound-settings.png")));
+    CHECK(open(field("printerSound")) == 0);
+    CHECK(QApplication::activePopupWidget()->grab().save(out.filePath("printer-sounds.png")));
+    QTest::keyClick(field("printerSound")->view(), Qt::Key_Escape);
+    CHECK(pick("typewriter", "printerSound") == 0 && model.printerSound() == Typewriter);
+    CHECK(click(panel, "skin-4") && model.printerSound() == Typewriter);
+    QTest::qWait(100);
+    const auto fixed = model.state;
+    CHECK(click(panel, "previewSound") && click(panel, "previewSound"));
+    CHECK(model.state == fixed && entry->toPlainText() == "尚未重印");
+    CHECK(pick("auto", "printerSound") == 0 && model.printerSound() == Radio);
+    CHECK(click(panel, "sound") && !click(panel, "previewSound"));
+    CHECK(click(panel, "skin-3") && model.state == before);
+    QTest::qWait(100);
     QList<QImage> previews;
     for (const QString effect : {"crumple", "plane", "stardust", "shred"}) {
         CHECK(pick(effect, "deleteEffect") == 0 && model.settings()["deleteEffect"] == effect);
@@ -694,6 +718,31 @@ static int checkSkinActions(Model model, const QString &file, const QString &sam
         CHECK(click(&printer, "void") && model.pending().isEmpty() && model.note(id) == note);
         CHECK(entry->toPlainText().isEmpty() && model.state["next"] == id + 1);
     }
+    // Send through the window so Qt resolves the track hit and keeps the drag after the pointer leaves it.
+    auto *blade = button(&printer, "cutter");
+    auto *handle = printer.windowHandle();
+    CHECK(blade && handle);
+    for (int skin = 0; skin < skinCount; ++skin) {
+        printer.dispatch("setting", {{"key", "skin"}, {"value", skin}});
+        printer.dispatch("setting", {{"key", "size"}, {"value", QStringList{"s", "m", "l"}[skin % 3]}});
+        const int id = model.state["next"].toInt();
+        printer.dispatch("print", {{"text", sample}});
+        const auto left = blade->geometry().center();
+        const QPoint middle(printer.width() / 2, left.y());
+        const QPoint outside = middle + QPoint(30, 28);
+        QTest::mouseClick(handle, Qt::LeftButton, Qt::NoModifier, middle);
+        CHECK(!blade->isEnabled() && fx->duration() == 930);
+        finish();
+        QTest::mousePress(handle, Qt::LeftButton, Qt::NoModifier, middle);
+        CHECK(blade->isDown() && qAbs(blade->geometry().center().x() - middle.x()) <= 1);
+        QTest::mouseMove(handle, outside);
+        CHECK(qAbs(blade->geometry().center().x() - outside.x()) <= 1);
+        QTest::mouseRelease(handle, Qt::LeftButton, Qt::NoModifier, {printer.width() - left.x() - 6, outside.y()});
+        CHECK(!blade->isEnabled());
+        finish();
+        finish();
+        CHECK(model.pending().isEmpty() && model.state["next"] == id + 1 && model.note(id)["id"] == id);
+    }
     return 0;
 }
 
@@ -718,8 +767,11 @@ int main(int argc, char **argv) {
     Model model;
     CHECK(model.load(file) && model.settings().value("skin").toInt(-1) == 0);
     CHECK(model.apply("setting", {{"key", "sound"}, {"value", false}}));
-    if (app.arguments().contains("--choices"))
-        return checkChoices(model, file);
+    if (app.arguments().contains("--choices")) {
+        const int result = checkChoices(model, file);
+        stopCues();
+        return result;
+    }
     if (app.arguments().contains("--timing"))
         return timeMotion(model, file, sample);
     Model demo = model;
@@ -856,11 +908,12 @@ int main(int argc, char **argv) {
         panel->close();
         QTest::qWait(40);
         const QPoint initial = cutter->pos();
-        QTest::mousePress(cutter, Qt::LeftButton);
-        QTest::mouseMove(cutter, cutter->rect().center() + QPoint(40, 0));
+        const auto grip = cutter->geometry().center();
+        QTest::mousePress(printer.windowHandle(), Qt::LeftButton, Qt::NoModifier, grip);
+        QTest::mouseMove(printer.windowHandle(), grip + QPoint(40, 0));
         CHECK(cutter->x() > initial.x() + 30);
         CHECK(printer.grab().save(screens.filePath("sliding.png")));
-        QTest::mouseRelease(cutter, Qt::LeftButton);
+        QTest::mouseRelease(printer.windowHandle(), Qt::LeftButton, Qt::NoModifier, grip + QPoint(40, 0));
         QTest::qWait(400);
         WAIT(cutter->pos() == initial);
         CHECK(!model.pending().isEmpty() && model.state.value("next") == 1);

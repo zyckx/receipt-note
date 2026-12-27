@@ -35,7 +35,8 @@ const QJsonObject defaults{{"skin", 0},           {"language", "zh-CN"}, {"sound
                            {"alwaysOnTop", true}, {"date", false},        {"barcode", true},
                            {"paper", "white"},    {"font", "mono"},      {"textSize", "standard"},
                            {"size", "s"},         {"body", "original"},  {"decoration", "round-sticker"},
-                           {"tape", "original"},  {"flower", "original"}, {"deleteEffect", "shred"}};
+                           {"tape", "original"},  {"flower", "original"}, {"deleteEffect", "shred"},
+                           {"printerSound", "auto"}};
 
 bool validAppearance(const QString &key, const QJsonValue &value) {
     const auto options = appearanceOptions.value(key);
@@ -49,6 +50,8 @@ bool validSetting(const QString &key, const QJsonValue &value) {
         return QJsonArray{"zh-CN", "zh-TW", "en", "ja"}.contains(value);
     if (key == "deleteEffect")
         return QJsonArray{"shred", "crumple", "plane", "stardust"}.contains(value);
+    if (key == "printerSound")
+        return value == "auto" || Model::printerSounds.contains(value.toString());
     if (key == "body")
         return QJsonArray{"original", "snow", "black", "mint", "pink", "lavender", "yellow"}.contains(value);
     return key == "sound" ? value.isBool() : validAppearance(key, value);
@@ -159,6 +162,15 @@ Model::Model()
             {"stackOriginal", QJsonObject{}},
             {"stackPos", QJsonValue::Null},
             {"settings", defaults}} {}
+
+const QStringList Model::printerSounds{"thermal", "roller", "servo", "matrix", "cassette", "pixel", "ratchet",
+                                       "typewriter"};
+
+int Model::printerSound() const {
+    const auto config = settings();
+    const auto mode = config.value("printerSound").toString();
+    return mode == "auto" ? config.value("skin").toInt() : printerSounds.indexOf(mode);
+}
 
 int Model::paperWidth(const QString &size) {
     return size == "s" ? 202 : size == "l" ? 290 : 242;

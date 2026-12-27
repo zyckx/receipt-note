@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <list>
+#include <optional>
 #include <windows.h>
 #include <mmsystem.h>
 
@@ -67,7 +68,19 @@ int cueDelayFrames(const QString &name, bool cold, qint64 elapsedNs) {
     return qMax(0, ms * perMs - qRound(elapsedNs * (rate / 1.e9)));
 }
 
-QVector<qint16> synthesizeCue(const QString &name, bool cold) {
+QVector<qint16> synthesizeCue(const QString &name, bool cold, int profile) {
+    const int lead = cueDelayFrames(name, cold);
+    if (name == "printerPreview") {
+        QVector<qint16> pcm(lead);
+        pcm += renderPrinterSound(profile, "print");
+        pcm.resize(lead + 930 * perMs);
+        pcm += renderPrinterSound(profile, "cutter");
+        pcm.resize(lead + 1280 * perMs);
+        pcm += renderPrinterSound(profile, "tear");
+        return pcm;
+    }
+    if (profile && (name == "print" || name == "cutter" || name == "tear"))
+        return QVector<qint16>(lead) + renderPrinterSound(profile, name);
     QRandomGenerator random(QRandomGenerator::global()->generate());
     auto noise = [&] { return random.generateDouble() * 2 - 1; };
     const auto parts = layers.value(name);
@@ -129,7 +142,6 @@ QVector<qint16> synthesizeCue(const QString &name, bool cold) {
             samples[i] = gain * filter.filter(float(x * std::sin(pi * t)));
         }
     }
-    const int lead = cueDelayFrames(name, cold);
     QVector<qint16> pcm(lead + samples.size());
     for (int i = 0; i < samples.size(); ++i)
         pcm[lead + i] = qint16(std::lround(qBound(-1., samples[i], 1.) * 32767));
@@ -142,8 +154,8 @@ struct Voice {
     WAVEHDR header{};
     QVector<qint16> pcm;
 
-    bool play(const QString &name, bool cold, const QElapsedTimer &trigger) {
-        auto data = synthesizeCue(name, cold);
+    bool play(const QString &name, bool cold, const QElapsedTimer &trigger, int profile) {
+        auto data = synthesizeCue(name, cold, profile);
         if (data.isEmpty())
             return false;
         if (!device && waveOutOpen(&device, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR)
@@ -176,6 +188,7 @@ struct Voice {
 
 struct Player {
     std::list<Voice> voices; // waveOut keeps pointers to each buffer and its header until completion.
+    std::optional<Voice> preview;
     QTimer cleanup;
     QThreadPool output;
 
@@ -184,15 +197,26 @@ struct Player {
         output.setMaxThreadCount(1);
         cleanup.setSingleShot(true);
         QObject::connect(&cleanup, &QTimer::timeout, &cleanup,
-                         [this] { output.start([this] { voices.clear(); }); });
+                         [this] { output.start([this] { clear(); }); });
     }
 
-    void play(const QString &name, bool cold, const QElapsedTimer &trigger) {
+    void clear() {
+        preview.reset();
+        voices.clear();
+    }
+
+    void play(const QString &name, bool cold, const QElapsedTimer &trigger, int profile) {
+        if (name == "printerPreview") {
+            preview.emplace().play(name, cold, trigger, profile);
+            return;
+        }
+        if (name == "print" || name == "cutter")
+            preview.reset();
         auto voice = std::find_if(voices.begin(), voices.end(),
                                   [](const Voice &v) { return v.header.dwFlags & WHDR_DONE; });
         if (voice == voices.end())
             voice = voices.emplace(voices.end());
-        if (!voice->play(name, cold, trigger))
+        if (!voice->play(name, cold, trigger, profile))
             voices.erase(voice);
     }
 };
@@ -203,7 +227,7 @@ Player &player() {
 }
 } // namespace
 
-void CueContext::play(const QString &name) {
+void CueContext::play(const QString &name, int profile) {
     QElapsedTimer trigger;
     trigger.start();
     auto &p = player();
@@ -216,8 +240,13 @@ void CueContext::play(const QString &name) {
             return;
         last.insert(name, start);
     }
-    p.output.start([&p, name, cold, trigger] { p.play(name, cold, trigger); });
+    p.output.start([&p, name, cold, trigger, profile] { p.play(name, cold, trigger, profile); });
     p.cleanup.start(2000);
+}
+
+void stopSoundPreview() {
+    auto &p = player();
+    p.output.start([&p] { p.preview.reset(); });
 }
 
 void stopCues() {
@@ -225,5 +254,5 @@ void stopCues() {
     p.cleanup.stop();
     p.output.clear();
     p.output.waitForDone();
-    p.voices.clear();
+    p.clear();
 }

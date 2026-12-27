@@ -1,4 +1,5 @@
 #include "sound.h"
+#include "skinart.h"
 #include <QCoreApplication>
 #include <QDataStream>
 #include <QDir>
@@ -67,6 +68,28 @@ int main(int argc, char **argv) {
         CHECK(std::abs(lag / energy - cue.correlation) < .065);
         CHECK(std::abs(moment / energy / cue.frames - cue.center) < .05);
         CHECK(writeWave(dir.filePath(cue.name + ".wav"), pcm));
+    }
+    constexpr int ms = cueSampleRate / 1000;
+    for (int profile = 0; profile < skinCount; ++profile) {
+        const auto preview = synthesizeCue("printerPreview", false, profile);
+        int at = 0;
+        for (const QString name : {"print", "cutter", "tear"}) {
+            const auto pcm = synthesizeCue(name, false, profile);
+            const auto cold = synthesizeCue(name, true, profile);
+            CHECK(!pcm.isEmpty() && cold.size() == pcm.size() + 60 * ms);
+            CHECK(std::all_of(cold.cbegin(), cold.cbegin() + 60 * ms, [](qint16 v) { return v == 0; }));
+            const int to = name == "print" ? 930 * ms : name == "cutter" ? 1280 * ms : int(preview.size());
+            CHECK(at + pcm.size() <= to && preview.size() >= to);
+            double energy = 0;
+            for (int i = at; i < at + pcm.size(); ++i) {
+                CHECK(std::abs(preview[i]) < 32767);
+                energy += double(preview[i]) * preview[i];
+            }
+            CHECK(std::sqrt(energy / pcm.size()) > 10);
+            CHECK(std::all_of(preview.cbegin() + at + pcm.size(), preview.cbegin() + to, [](qint16 v) { return v == 0; }));
+            at = to;
+        }
+        CHECK(writeWave(dir.filePath(QString("printer-%1.wav").arg(profile + 1)), preview));
     }
     for (const QString name : {"crumple", "plane", "stardust"}) {
         const auto pcm = synthesizeCue(name, false);
