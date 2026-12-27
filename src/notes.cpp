@@ -238,6 +238,10 @@ class NoteWindow final : public QWidget {
     void showTools(bool visible);
     void animate(Motion kind);
     void setLimit(int height);
+    void syncPosition(QPoint at) {
+        if (!pressed)
+            move(at);
+    }
     void dismiss();
 
     Notes *owner;
@@ -270,6 +274,7 @@ class NoteWindow final : public QWidget {
     int checkAt(QPoint point) const;
     bool toolbarHit(QPoint point) const;
     bool dragHit(QPoint point) const;
+    int dropTarget(QPoint global) const;
 
     QList<Slip> slips;
     CueContext audio;
@@ -741,6 +746,26 @@ bool NoteWindow::dragHit(QPoint point) const {
                          : role == Loose && layerAt(point) >= 0 && checkAt(point) < 0;
 }
 
+int NoteWindow::dropTarget(QPoint global) const {
+    auto hit = [this, global](NoteWindow *window) {
+        if (window == this || !window->isVisible() || window->motion != Still)
+            return 0;
+        auto point = window->mapFromGlobal(global);
+        if (!window->rect().contains(point) || (window->role == Stack && point.y() < 22))
+            return 0;
+        const int layer = window->layerAt(point);
+        if (layer < 0)
+            return 0;
+        const auto &slip = window->slips.at(layer);
+        point.ry() += window->offset;
+        return slip.id() != window->gapId && slip.rect.contains(point) ? slip.id() : 0;
+    };
+    for (auto it = owner->order.crbegin(); it != owner->order.crend(); ++it)
+        if (const int target = hit(owner->loose.value(*it)))
+            return target;
+    return owner->deck ? hit(owner->deck) : 0;
+}
+
 bool NoteWindow::toolbarHit(QPoint point) const {
     if (!tools->isHidden() && tools->geometry().adjusted(-8, 0, 0, 0).contains(point))
         return true;
@@ -836,6 +861,14 @@ void NoteWindow::mouseReleaseEvent(QMouseEvent *e) {
     pressed = false;
     if (moved) {
         if (dragHit(localDown)) {
+            const auto release = e->globalPosition().toPoint();
+            if (role == Loose && (release - down).manhattanLength() >= QApplication::startDragDistance() &&
+                !owner->deletingStack()) {
+                if (const int target = dropTarget(release)) {
+                    emit owner->action("stackDrop", {{"id", id}, {"target", target}});
+                    return;
+                }
+            }
             const QJsonObject at{{"x", x()}, {"y", y()}};
             emit owner->action(role == Stack ? "stackPosition" : "position", {{"id", id}, {"pos", at}});
         }
@@ -1043,7 +1076,7 @@ void Notes::sync() {
         const QPoint point = position(model->state.value("stackPos"),
                                       position(first.value("pos"), base.topLeft() + QPoint(-370, 0)));
         deck->populate(stack);
-        deck->move(bounded(point, deck->size(), workArea(point)));
+        deck->syncPosition(bounded(point, deck->size(), workArea(point)));
         if (!deck->isVisible())
             deck->show();
         if (pulled) {
@@ -1064,14 +1097,13 @@ void Notes::sync() {
             window = new NoteWindow(this, NoteWindow::Loose, id);
             order.append(id);
         }
-        const auto point =
-            position(note.value("pos"), base.topLeft() + QPoint(-240 - id % 3 * 20, 80 + id % 4 * 35));
+        const auto point = position(note.value("pos"), base.topLeft() + looseOffset(id));
         const auto area = workArea(point);
         window->populate({note});
         window->setLimit(qMin(area.height(), window->height()));
         if (window->height() > area.height())
             window->resize(window->width(), area.height());
-        window->move(bounded(point, window->size(), area));
+        window->syncPosition(bounded(point, window->size(), area));
         if (!window->isVisible())
             window->show();
     }

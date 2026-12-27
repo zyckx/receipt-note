@@ -1,4 +1,5 @@
 #include "model.h"
+#include "hotkey.h"
 #include "skinart.h"
 #include "themes.h"
 
@@ -36,7 +37,7 @@ const QJsonObject defaults{{"skin", 0},           {"language", "zh-CN"}, {"sound
                            {"paper", "white"},    {"font", "mono"},      {"textSize", "standard"},
                            {"size", "s"},         {"body", "original"},  {"decoration", "round-sticker"},
                            {"tape", "original"},  {"flower", "original"}, {"deleteEffect", "shred"},
-                           {"printerSound", "auto"}};
+                           {"printerSound", "auto"}, {"hotkey", "Ctrl+Alt+N"}};
 
 bool validAppearance(const QString &key, const QJsonValue &value) {
     const auto options = appearanceOptions.value(key);
@@ -46,6 +47,8 @@ bool validAppearance(const QString &key, const QJsonValue &value) {
 bool validSetting(const QString &key, const QJsonValue &value) {
     if (key == "skin")
         return value.toInt(-1) >= 0 && value.toInt(-1) < skinCount;
+    if (key == "hotkey")
+        return value.isString() && recallKeys.contains(value.toString());
     if (key == "language")
         return QJsonArray{"zh-CN", "zh-TW", "en", "ja"}.contains(value);
     if (key == "deleteEffect")
@@ -164,7 +167,7 @@ Model::Model()
             {"settings", defaults}} {}
 
 const QStringList Model::printerSounds{"thermal", "roller", "servo", "matrix", "cassette", "pixel", "ratchet",
-                                       "typewriter"};
+                                       "typewriter", "laugh"};
 
 int Model::printerSound() const {
     const auto config = settings();
@@ -367,27 +370,47 @@ bool Model::apply(const QString &type, const QJsonObject &args) {
     const auto value = args.value("value");
     auto notes = state.value("notes").toArray();
 
-    if (type == "print") {
+    auto appendNote = [&](QJsonObject n) {
+        const int next = state.value("next").toInt();
+        const bool stacked = !stack().isEmpty();
+        n["id"] = next;
+        if (validPos(args.value("pos").toObject()))
+            n["pos"] = args.value("pos");
+        notes.append(n);
+        state["next"] = next + 1;
+        state["notes"] = notes;
+        if (stacked) {
+            auto ids = state.value("stackIds").toArray();
+            ids.append(next);
+            setMembers(state, ids);
+        }
+    };
+    if (type == "print" || type == "memo") {
         const auto input = args.value("text").toString();
         auto text = input.trimmed();
         if (text.isEmpty())
             return false;
-        if (!p.isEmpty()) {
+        if (type == "print" && !p.isEmpty()) {
             if (!p.value("editing").toBool() ||
                 input.size() > qMax<qsizetype>(600, toText(p.value("lines").toArray()).size()))
                 return false;
             p["editing"] = false;
         } else {
-            text.truncate(600);
+            if (type == "print")
+                text.truncate(600);
             p = appearance(settings());
             p["id"] = QJsonValue::Null;
             p["created"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
             p["archived"] = false;
             p["pos"] = QJsonValue::Null;
         }
-        p["text"] = text;
         p["lines"] = parseLines(text);
-        state["pending"] = p;
+        if (type == "memo")
+            appendNote(p);
+        else {
+            p["text"] = text;
+            state["pending"] = p;
+        }
     } else if (type == "startEdit" || type == "edit") {
         if (type == "startEdit") {
             const auto n = note(id);
@@ -421,21 +444,8 @@ bool Model::apply(const QString &type, const QJsonObject &args) {
             p["pos"] = notes.at(i).toObject().value("pos");
             notes.replace(i, p);
             state["notes"] = notes;
-        } else {
-            const int next = state.value("next").toInt();
-            const bool stacked = !stack().isEmpty();
-            p["id"] = next;
-            if (validPos(args.value("pos").toObject()))
-                p["pos"] = args.value("pos");
-            notes.append(p);
-            state["next"] = next + 1;
-            state["notes"] = notes;
-            if (stacked) {
-                auto ids = state.value("stackIds").toArray();
-                ids.append(next);
-                setMembers(state, ids);
-            }
-        }
+        } else
+            appendNote(p);
         state["pending"] = QJsonValue::Null;
     } else if (type == "setting") {
         if (!validSetting(key, value))
@@ -469,6 +479,20 @@ bool Model::apply(const QString &type, const QJsonObject &args) {
         } else {
             state[type == "printerPosition" ? "printerPos" : "stackPos"] = pos;
         }
+    } else if (type == "stackDrop") {
+        const int target = args.value("target").toInt();
+        const auto visible = desktop();
+        const int onto = indexOf(visible, target);
+        auto ids = state.value("stackIds").toArray();
+        if (id == target || onto < 0 || indexOf(visible, id) < 0 || ids.contains(id))
+            return false;
+        if (stack().isEmpty()) {
+            ids = {};
+            state["stackPos"] = visible.at(onto).toObject().value("pos");
+        }
+        ids.append(target);
+        ids.append(id);
+        setMembers(state, ids);
     } else if (type == "stackAll") {
         const auto visible = desktop();
         if (visible.isEmpty())

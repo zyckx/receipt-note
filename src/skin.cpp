@@ -5,7 +5,6 @@
 #include <QLinearGradient>
 #include <cmath>
 
-void drawDevice(QPainter &p, int skin, int width, const QColor &body, const QString &serial);
 void drawDeviceKey(QPainter &p, QRectF r, int skin, int slot, const QString &icon, const QString &text,
                    bool down, bool hover);
 
@@ -18,7 +17,8 @@ const Skin &skinAt(int i) {
         {"#90c8bb", "#71aaa2", "#224841", "#ebeada", "#263e32", "#b64531", "#fff9ee", "#eff6f2", "海盐电台"},
         {"#b9adf5", "#9a8acc", "#393355", "#cdeedc", "#173638", "#674db7", "#ffffff", "#f3f1fc", "像素掌机"},
         {"#efac37", "#d59537", "#352d24", "#dce2ba", "#1c2b20", "#9e4d08", "#ffedca", "#f6f3e9", "户外机能"},
-        {"#923d3d", "#773637", "#452c26", "#fdf6e6", "#352827", "#963736", "#fff7dc", "#f8f2e9", "打字机"}};
+        {"#923d3d", "#773637", "#452c26", "#fdf6e6", "#352827", "#963736", "#fff7dc", "#f8f2e9", "打字机"},
+        {"#ffcf23", "#e9a51b", "#442916", "#fff7d9", "#412716", "#b33723", "#fffaf2", "#fff8e5", "奶娃"}};
     static_assert(std::size(skins) == skinCount);
     return skins[i];
 }
@@ -264,7 +264,7 @@ void drawCutter(QPainter &p, QRectF r, int skin, bool down) {
     if (skin < Radio) {
         p.drawPixmap(tab, caps(skin), QRectF(QPointF(0, 2 * SkinArt::rowHeight), a.blade.size()));
     } else {
-        const QColor metal(std::array{0xd6ae6e, 0x8675c0, 0xffb82f, 0xd6b379}[skin - Radio]);
+        const QColor metal(std::array{0xd6ae6e, 0x8675c0, 0xffb82f, 0xd6b379, 0xea705b}[skin - Radio]);
         QLinearGradient g(tab.topLeft(), tab.bottomLeft());
         g.setColorAt(0, metal.lighter(155));
         g.setColorAt(.35, metal.lighter(114));

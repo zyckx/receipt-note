@@ -1,0 +1,4 @@
+interface:
+  display_name: "小票备忘录"
+  short_description: "用 Receipt Note 在桌面直接保存备忘录和可勾选清单"
+  default_prompt: "使用 $receipt-memo 把明天的任务存成一张可勾选的桌面小票。"

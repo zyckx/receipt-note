@@ -3,7 +3,7 @@
 #include <array>
 
 // The original four shells use source pixels. Drawn shells use logical pixels.
-enum PrinterSkin { Radio = 4, Handheld, Field, Typewriter };
+enum PrinterSkin { Radio = 4, Handheld, Field, Typewriter, Naiwa };
 
 struct SkinArt {
     static constexpr int rowHeight = 105;
@@ -109,9 +109,13 @@ inline constexpr SkinArt art[] = {{{71, 103, 981, 699},
                                   {{0, 0, 334, 250}, {40, 4, 254, 114}, {}, {54, 13, 226, 92},
                                    {{{41, 140, 34, 34}, {89, 140, 34, 34}, {211, 140, 34, 34},
                                      {259, 140, 34, 34}, {66, 181, 202, 29}, {10, 73, 21, 21}, {303, 73, 21, 21}}},
-                                   {22, 217, 28, 16}, 231, 0, 0, 0, 8, {0, 0, 2, 2, 1, 0, 2}}};
+                                   {22, 217, 28, 16}, 231, 0, 0, 0, 8, {0, 0, 2, 2, 1, 0, 2}},
+                                  {{0, 0, 334, 251}, {58, 80, 218, 113}, {}, {72, 90, 190, 95},
+                                   {{{21, 100, 33, 33}, {12, 144, 35, 35}, {280, 100, 33, 33},
+                                     {287, 144, 35, 35}, {113, 195, 108, 31}, {47, 49, 23, 23}, {264, 49, 23, 23}}},
+                                   {40, 234, 28, 16}, 249, 0, 0, 0, 16, {0, 0, 2, 2, 1, 0, 2}}};
 
 inline constexpr int skinCount = std::size(art);
 inline constexpr int paperSkin(int skin) {
-    return skin < Radio ? skin : std::array{1, 2, 0, 1}[skin - Radio];
+    return skin < Radio ? skin : std::array{1, 2, 0, 1, 1}[skin - Radio];
 }

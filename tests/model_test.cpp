@@ -25,6 +25,7 @@ int main() {
     CHECK(m.settings().value("skin") == 0 && m.settings().value("language") == "zh-CN");
     CHECK(m.settings().value("deleteEffect") == "shred");
     CHECK(m.settings().value("printerSound") == "auto" && m.printerSound() == 0);
+    CHECK(m.settings()["hotkey"] == "Ctrl+Alt+N");
     CHECK(Model::printerSounds.size() == skinCount);
     CHECK(m.state.value("pending").isNull() && m.note(999).isEmpty());
     CHECK(Model::paperWidth("s") == 202 && Model::paperWidth("m") == 242 && Model::paperWidth("l") == 290);
@@ -32,6 +33,9 @@ int main() {
         return m.apply("setting", {{"key", key}, {"value", value}});
     };
     auto print = [&](const QString &text) { return m.apply("print", {{"text", text}}); };
+    CHECK(!set("hotkey", "N") && !set("hotkey", false));
+    CHECK(set("hotkey", "Ctrl+Alt+M") && m.save(path) && m.load(path) && m.settings()["hotkey"] == "Ctrl+Alt+M");
+    CHECK(set("hotkey", "") && set("hotkey", "Ctrl+Alt+N"));
     auto cut = [&] { return m.apply("cut", {{"pos", QJsonObject{{"x", 120}, {"y", 240}}}}); };
     CHECK(!print("  ") && print(QString(601, u'票')));
     CHECK(m.pending().value("text").toString().size() == 600);
@@ -91,6 +95,22 @@ int main() {
     CHECK(m.apply("archiveStack") && m.stack().isEmpty() && m.apply("restoreAll") && m.stack().size() == 3);
     CHECK(m.apply("archiveStack") && print("堆外") && cut() && m.stack().isEmpty());
     CHECK(m.apply("collect") && m.apply("restoreAll") && m.stack().isEmpty() && m.desktop().size() == 4);
+    {
+        Model group = m;
+        auto drop = [&](int id, int target) {
+            return group.apply("stackDrop", {{"id", id}, {"target", target}});
+        };
+        CHECK(!drop(1, 1) && !drop(1, 99) && !drop(99, 2));
+        CHECK(drop(2, 1) && group.state["stackIds"].toArray() == QJsonArray{1, 2});
+        CHECK(!drop(2, 3) && drop(3, 1) && group.stack().size() == 3);
+        CHECK(group.state["notes"] == m.state["notes"] && group.note(4) == m.note(4));
+        CHECK(group.apply("print", {{"text", "新入堆"}}) && group.apply("cut"));
+        CHECK(group.state["stackIds"].toArray() == QJsonArray{1, 2, 3, 5});
+        CHECK(group.save(path) && group.load(path) && group.stack().size() == 4);
+        CHECK(group.apply("archiveStack") && group.desktop().size() == 1 && !drop(4, 1));
+        CHECK(group.apply("restoreAll") && group.stack().size() == 4 && group.apply("unstack"));
+        CHECK(group.desktop().size() == 5 && group.state["stackIds"].toArray().isEmpty());
+    }
     CHECK(m.apply("stackAll") && m.apply("deleteStack", {{"ids", QJsonArray{1, 3}}}));
     CHECK(m.state.value("stackIds") == QJsonArray{2, 4} && m.apply("unstack"));
     CHECK(m.state.value("stackOriginal").toObject().isEmpty());

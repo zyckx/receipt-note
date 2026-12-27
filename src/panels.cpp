@@ -2,6 +2,7 @@
 #include "ui.h"
 #include "skinart.h"
 #include "choice.h"
+#include "hotkey.h"
 #include "themes.h"
 #include <QCheckBox>
 #include <QDialog>
@@ -147,7 +148,7 @@ void Printer::panel(QString mode, int id) {
     p->setFixedSize(global    ? 406
                     : archive ? 366
                               : 347,
-                    qMin(area.height() - 12, global    ? 764
+                    qMin(area.height() - 12, global    ? 800
                                              : archive ? 510
                                                        : 430));
     populate(p);
@@ -283,7 +284,7 @@ void Printer::populate(QWidget *window) {
         auto settings = model.settings();
         if (global) {
             auto *grid = new QGridLayout;
-            grid->setSpacing(6);
+            grid->setSpacing(4);
             list->addLayout(grid);
             for (int i = 0; i < skinCount; ++i) {
                 auto *btn = new QToolButton;
@@ -292,13 +293,14 @@ void Printer::populate(QWidget *window) {
                 btn->setChecked(skin == i);
                 btn->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
                 btn->setIcon(thumbnail(i));
-                btn->setIconSize({66, 49});
+                btn->setIconSize({46, 34});
                 btn->setText(label(skinAt(i).name));
                 btn->setFont(face(11, QFont::Medium));
                 btn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-                btn->setFixedHeight(82);
+                btn->setFixedHeight(58);
+                btn->setStyleSheet("padding:0;");
                 btn->setCursor(Qt::PointingHandCursor);
-                grid->addWidget(btn, i / 4, i % 4);
+                grid->addWidget(btn, i / 3, i % 3);
                 connect(btn, &QToolButton::clicked, this,
                         [this, i] { dispatch("setting", {{"key", "skin"}, {"value", i}}); });
             }
@@ -371,11 +373,37 @@ void Printer::populate(QWidget *window) {
                 for (int i = 0; i < values.size(); ++i)
                     combo->addItem(label(names.at(i)), values.at(i));
                 combo->setCurrentIndex(mixed ? 0 : combo->findData(item.value(key).toString()));
-                connect(combo, &QComboBox::activated, this, [commit, combo, originalMixed](int index) {
-                    auto value = combo->itemData(index).toString();
-                    if (!value.isEmpty() || originalMixed)
-                        commit(value, value.isEmpty());
-                });
+                if (key == "hotkey") {
+                    auto *shortcut = findChild<Hotkey *>();
+                    auto *notice = new QLabel;
+                    notice->setObjectName("hotkeyConflict");
+                    notice->setAlignment(Qt::AlignRight);
+                    notice->setStyleSheet(skin == 3 ? "color:#ffa078;" : "color:#ac3326;");
+                    list->addWidget(notice);
+                    auto conflict = [notice](const QString &value) {
+                        notice->setText(label("%1 已占用").arg(value));
+                        notice->show();
+                    };
+                    const int saved = combo->currentIndex();
+                    notice->hide();
+                    if (shortcut && !shortcut->active() && !combo->currentData().toString().isEmpty())
+                        conflict(combo->currentData().toString());
+                    connect(combo, &QComboBox::activated, this, [=](int index) {
+                        const auto value = combo->itemData(index).toString();
+                        if (shortcut && !shortcut->bind(value)) {
+                            combo->setCurrentIndex(saved);
+                            conflict(value);
+                            return;
+                        }
+                        commit(value);
+                    });
+                } else {
+                    connect(combo, &QComboBox::activated, this, [commit, combo, originalMixed](int index) {
+                        auto value = combo->itemData(index).toString();
+                        if (!value.isEmpty() || originalMixed)
+                            commit(value, value.isEmpty());
+                    });
+                }
                 row->addWidget(combo);
                 desc->setBuddy(combo);
             }
@@ -383,10 +411,13 @@ void Printer::populate(QWidget *window) {
         if (global) {
             option("language", "语言", {"zh-CN", "zh-TW", "en", "ja"},
                    {"简体中文", "繁體中文", "English", "日本語"});
+            auto shortcuts = recallKeys;
+            shortcuts.last() = "关闭";
+            option("hotkey", "呼出快捷键", recallKeys, shortcuts);
             option("body", "机身颜色", {"original", "snow", "black", "mint", "pink", "lavender", "yellow"},
                    {"原色", "雪白", "黑色", "薄荷绿", "粉色", "薰衣草", "奶油黄"});
             option("sound", "声音");
-            QStringList sounds{"热敏走纸", "柔和胶辊", "精密伺服", "针式点阵", "磁带走带", "像素脉冲", "重型棘轮", "机械打字"};
+            QStringList sounds{"热敏走纸", "柔和胶辊", "精密伺服", "针式点阵", "磁带走带", "像素脉冲", "重型棘轮", "机械打字", "捧腹大笑"};
             sounds.prepend(label("跟随皮肤") + " · " + label(sounds.at(skin)));
             option("printerSound", "打印与切纸", QStringList{"auto"} + Model::printerSounds, sounds);
             option("deleteEffect", "删除动画", {"shred", "crumple", "plane", "stardust"},

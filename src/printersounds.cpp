@@ -1,10 +1,22 @@
 #include "sound.h"
+#include "skinart.h"
+#include <QFile>
 #include <QRandomGenerator>
 #include <cmath>
 
 QVector<qint16> renderPrinterSound(int profile, const QString &name) {
     if (profile == 0)
         return synthesizeCue(name, false);
+
+    if (profile == Naiwa) {
+        QFile clip(":/naiwa/" + name + ".pcm");
+        if (!clip.open(QIODevice::ReadOnly))
+            return {};
+        // Embedded mono PCM matches the Windows output format (48 kHz, signed 16-bit).
+        QVector<qint16> pcm(clip.size() / sizeof(qint16));
+        clip.read(reinterpret_cast<char *>(pcm.data()), clip.size());
+        return pcm;
+    }
 
     constexpr int ms = cueSampleRate / 1000;
     constexpr double pi = 3.141592653589793;

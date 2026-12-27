@@ -33,6 +33,7 @@ class Notes : public QObject {
     void previewDeletion(QWidget *panel);
     bool deletingStack() const;
     void setPrinter(QWidget *printer);
+    static QPoint looseOffset(int id) { return {-240 - id % 3 * 20, 80 + id % 4 * 35}; }
     QWidget *windowFor(int id) const;
 
   signals:

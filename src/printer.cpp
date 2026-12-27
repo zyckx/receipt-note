@@ -306,6 +306,8 @@ Printer::Printer(Model &state, QString file)
                      : t < .86 ? step(-3, 2, (t - .70) / .16)
                                : step(2, 0, (t - .86) / .14));
         }
+        if (skin == Naiwa && (motion == Feed || motion == Sweep || motion == Drop))
+            update(0, 0, width(), SkinArt::canvasHeight);
         if (motion != Sweep && motion != Return)
             update(0, paperStart.y() - 12, width(), height() - paperStart.y() + 12);
     });
@@ -365,7 +367,8 @@ void Printer::updateMenu() {
     menu.addAction(label("一键收纳"), this, [this] { dispatch("collect"); });
     menu.addSeparator();
     menu.addAction(label("关闭打印机"), this, [this] { close(); });
-    menu.addAction(label("退出"), qApp, &QCoreApplication::quit);
+    // Closing an individual note archives it. Exit the loop without sending close events to notes.
+    menu.addAction(label("退出"), qApp, [] { QCoreApplication::exit(0); });
 }
 void Printer::save() {
     saveTimer.stop();
@@ -380,6 +383,31 @@ void Printer::openPrinter() {
     if (!collapsed() && !printed())
         entry->setFocus();
 }
+void Printer::recall() {
+    if (collapsed())
+        dispatch("collapse", {{"value", false}});
+    if (isMinimized())
+        showNormal();
+    openPrinter();
+}
+QJsonObject Printer::createMemo(const QString &text) {
+    Model updated = model;
+    const int id = updated.state.value("next").toInt();
+    const auto at = point(pos() + Notes::looseOffset(id));
+    if (!updated.apply("memo", {{"text", text}, {"pos", at}}))
+        return {{"ok", false}, {"error", "备忘录内容不能为空"}};
+    QString why;
+    if (!updated.save(path, &why))
+        return {{"ok", false}, {"error", why}};
+    model = std::move(updated);
+    notes.sync();
+    if (motion != Sweep && motion != Drop)
+        layoutMachine();
+    for (const auto name : {"archive", "stack-settings"})
+        if (auto *panel = panels.value(name).data())
+            populate(panel);
+    return {{"ok", true}, {"id", id}};
+}
 void Printer::closeEvent(QCloseEvent *e) {
     e->ignore();
     hide();
@@ -389,8 +417,8 @@ void Printer::closeEvent(QCloseEvent *e) {
     save();
 }
 void Printer::dispatch(QString type, QJsonObject args) {
-    if (notes.deletingStack() && (type == "stackAll" || type == "unstack" || type == "archiveStack" ||
-                                   type == "collect" || type == "stackSetting"))
+    if (notes.deletingStack() && (type == "stackAll" || type == "stackDrop" || type == "unstack" ||
+                                  type == "archiveStack" || type == "collect" || type == "stackSetting"))
         return;
     const bool dock = collapsed();
     const bool editing = model.pending().value("editing").toBool();
@@ -425,7 +453,7 @@ void Printer::dispatch(QString type, QJsonObject args) {
         cue("archive");
     if (type == "collect")
         cue("collect");
-    if (type == "stackAll")
+    if (type == "stackAll" || type == "stackDrop")
         cue("stack");
     if (type == "unstack")
         cue("unstack");
@@ -800,7 +828,17 @@ void Printer::paintEvent(QPaintEvent *) {
         p.drawLine(11, 42, 37, 42);
         return;
     }
-    p.drawPixmap(0, 0, housing);
+    if (skin == Naiwa && (motion == Feed || motion == Sweep || motion == Drop)) {
+        p.save();
+        p.translate(12, 10);
+        const int beats = motion == Feed ? 6 : motion == Sweep ? 1 : 3;
+        const int elapsed = motion == Sweep ? qMin(frame.currentTime(), 150)
+                                            : frame.currentTime() * beats * 150 / frame.duration();
+        drawDevice(p, skin, w, bodyColor(cachedBody, skinAt(skin).top),
+                   QString("No.%1").arg(cachedNumber, 3, 10, QLatin1Char('0')), elapsed);
+        p.restore();
+    } else
+        p.drawPixmap(0, 0, housing);
 
     if (paper.isNull())
         return;

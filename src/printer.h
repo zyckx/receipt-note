@@ -16,6 +16,8 @@ class Printer : public QWidget {
   public:
     Printer(Model &state, QString file);
     void openPrinter();
+    void recall();
+    QJsonObject createMemo(const QString &text);
     void installTray();
     void dispatch(QString type, QJsonObject args = {});
     void panel(QString mode, int id = 0);
