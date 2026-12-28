@@ -1,4 +1,6 @@
-双击[精简版 ReceiptNote.exe](dist/精简版/ReceiptNote.exe) 即可运行 Windows x64 便携版。原版仍在 `dist/ReceiptNote.exe`。两个目录分别使用自己的 `data` 存档。首次打开使用简体中文和德系工业外壳。点机身上的齿轮，在设置顶部点缩略图即可切换九款皮肤。选择即时保存，重启后继续使用。
+双击 [Fluent 滚动版 ReceiptNote.exe](dist/Fluent滚动版/ReceiptNote.exe) 即可运行 Windows x64 便携版。原版和精简版仍保留在原目录。各版本使用所在目录的 `data` 存档。首次打开使用简体中文和德系工业外壳。点机身上的齿轮，在设置顶部点缩略图即可切换九款皮肤。选择即时保存，重启后继续使用。
+
+设置、收纳夹、输入框和长票上的滚动条会在靠近时展开，停止操作后自动淡出。可以拖动滑块、点击轨道翻页，或在桌面票上用 Page Up、Page Down、Home 和 End。下拉框收起时滚轮只滚动页面，展开纸张选择器后滚轮切换分类。
 
 在设置右下角选「奶龙」。左侧输入文字，点打印看它捧腹大笑，点右侧的肚子听它抱头笑，切纸时它会笑倒在底座上。出纸后就能切，不用等笑声结束。选择「打印与切纸 → 捧腹大笑」也可以把这套声音用在其他机身上。[看有声演示](output/Qt实机/奶龙小票机.mp4) · [听笑声](output/Qt实机/捧腹大笑.wav)
 
@@ -33,7 +35,7 @@ python -m pip install "mcp>=1,<2"
 codex mcp add receipt-note -- (Get-Command python).Source -X utf8 (Resolve-Path tools/receipt_mcp.py).Path
 ```
 
-仅通过命令行保存可用 `python -X utf8 tools/receipt_mcp.py --memo "明天带伞"`，无需安装 MCP 包。脚本默认启动项目下的 `dist/ReceiptNote.exe`。要写入精简版存档，可在脚本参数中指定 `--exe "dist/精简版/ReceiptNote.exe"`。程序通过当前用户的本机管道收取内容，写入成功后才返回票号。部分客户端会在会话结束时关闭由它启动的进程。先双击打开打印机，结束会话后桌面小票仍会显示。
+仅通过命令行保存可用 `python -X utf8 tools/receipt_mcp.py --memo "明天带伞"`，无需安装 MCP 包。脚本默认启动项目下的 `dist/ReceiptNote.exe`。要写入滚动版存档，可在脚本参数中指定 `--exe "dist/Fluent滚动版/ReceiptNote.exe"`。程序通过当前用户的本机管道收取内容，写入成功后才返回票号。部分客户端会在会话结束时关闭由它启动的进程。先双击打开打印机，结束会话后桌面小票仍会显示。
 
 ## 原版 0.2.35 分析
 

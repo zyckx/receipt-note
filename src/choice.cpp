@@ -1,6 +1,6 @@
 #include "choice.h"
-#include "flyout.h"
 #include "paper.h"
+#include "scrollbar.h"
 #include "skinart.h"
 #include "themes.h"
 #include <QButtonGroup>
@@ -79,7 +79,8 @@ struct Choice::Rows final : QStyledItemDelegate {
         const auto grid = static_cast<QListView *>(box->view())->gridSize();
         if (grid.isValid())
             return grid;
-        return {box->width() - 8, 31};
+        // QListView expands a row to the viewport but won't shrink it past its size hint.
+        return {1, 31};
     }
     void paper(QPainter &p, const QRectF &cell, int row, bool checked) const {
         const auto &look = box->look;
@@ -142,20 +143,22 @@ struct Choice::Rows final : QStyledItemDelegate {
 Choice::Choice(int skin) : skin(skin), look(skin) {
     setFixedHeight(29);
     setCursor(Qt::PointingHandCursor);
+    // Fusion's menu mode hides the list's scroll bar and substitutes arrow buttons.
+    setStyleSheet("QComboBox { combobox-popup: 0; }");
     auto *list = new QListView;
     list->setMouseTracking(true);
     list->setUniformItemSizes(true);
     list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    FluentScrollBar::install(list, look.s.ink);
     setView(list);
-    styleScrollMenu(list->verticalScrollBar());
     setItemDelegate(new Rows(this));
     popup = list->window();
     popup->setProperty("skin", skin);
     popup->setWindowFlags(Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
     popup->setAttribute(Qt::WA_TranslucentBackground);
     popup->setStyleSheet(
-        "QFrame,QListView,QWidget{background:transparent;border:none;padding:0;outline:none;}");
+        "QFrame,QWidget#qt_scrollarea_viewport{background:transparent;border:none;padding:0;outline:none;}");
     popup->setContentsMargins(ChoiceStyle::margins());
     popup->installEventFilter(this);
     connect(&turn, &QVariantAnimation::valueChanged, this, qOverload<>(&QWidget::update));
@@ -173,6 +176,7 @@ void Choice::selectGroup(int group) {
 }
 
 void Choice::showPapers(QSize size) {
+    gesture.invalidate();
     auto *list = static_cast<QListView *>(view());
     constexpr int groupCount = std::size(Paper::groups);
     constexpr int rail = 86;
@@ -241,6 +245,11 @@ void Choice::showPopup() {
     }
 }
 
+void Choice::wheelEvent(QWheelEvent *event) {
+    // The enclosing panel owns the wheel until the popup opens.
+    event->ignore();
+}
+
 bool Choice::eventFilter(QObject *o, QEvent *event) {
     if (groups && (event->type() == QEvent::KeyPress || event->type() == QEvent::Wheel)) {
         int direction = 0;
@@ -248,8 +257,32 @@ bool Choice::eventFilter(QObject *o, QEvent *event) {
             int key = static_cast<QKeyEvent *>(event)->key();
             direction = key == Qt::Key_PageDown ? 1 : key == Qt::Key_PageUp ? -1 : 0;
         } else {
-            int delta = static_cast<QWheelEvent *>(event)->angleDelta().y();
-            direction = delta < 0 ? 1 : delta > 0 ? -1 : 0;
+            auto *wheel = static_cast<QWheelEvent *>(event);
+            if (wheel->phase() == Qt::ScrollEnd) {
+                gesture.invalidate();
+                return true;
+            }
+            if (wheel->phase() == Qt::ScrollMomentum)
+                return true;
+            const bool pixels = !wheel->pixelDelta().isNull();
+            const int delta = pixels ? wheel->pixelDelta().y() : wheel->angleDelta().y();
+            if (!pixels && wheel->phase() == Qt::NoScrollPhase && qAbs(delta) >= 120) {
+                gesture.invalidate();
+                direction = -delta / 120;
+            } else {
+                // Precision touchpads send many updates per swipe, sometimes without phase markers.
+                const int threshold = pixels ? 48 : 120;
+                if (wheel->phase() == Qt::ScrollBegin || !gesture.isValid() || gesture.elapsed() > 190 ||
+                    (delta && (delta < 0) != (wheelDelta < 0)))
+                    wheelDelta = 0;
+                gesture.start();
+                if (qAbs(wheelDelta) >= threshold)
+                    return true;
+                wheelDelta += delta;
+                if (qAbs(wheelDelta) < threshold)
+                    return true;
+                direction = wheelDelta < 0 ? 1 : -1;
+            }
         }
         if (direction) {
             selectGroup(qBound(0, groups->checkedId() + direction, int(std::size(Paper::groups)) - 1));

@@ -11,6 +11,7 @@
 
 class ReceiptEntry;
 class Key;
+class FluentScrollBar;
 
 class Printer : public QWidget {
   public:
@@ -38,6 +39,8 @@ class Printer : public QWidget {
     Notes notes;
     CueContext audio;
     ReceiptEntry *entry;
+    FluentScrollBar *paperScroll;
+    Paper::ScrollCache paperCache;
     QWidget *rail = new QWidget(this);
     QHash<QString, Key *> keys;
     QHash<QString, QPointer<QWidget>> panels;
@@ -48,7 +51,7 @@ class Printer : public QWidget {
     enum Motion { Idle, Feed, Sweep, Drop, Return, RetractEdit, RetractVoid };
     Motion motion = Idle;
     QVariantAnimation frame{this}, laugh{this};
-    int skin = -1, w = 334, travel = 0, sweepDelay = 0, scroll = 0, maxScroll = 0;
+    int skin = -1, w = 334, travel = 0, sweepDelay = 0;
     qreal from = 0, cutX = 0, startX = 0;
     int cachedNumber = 0;
     QString cachedBody, draft;
@@ -60,7 +63,7 @@ class Printer : public QWidget {
     bool printed() const { return !model.pending().isEmpty() && !model.pending().value("editing").toBool(); }
     void layoutMachine();
     void showList();
-    void refreshPaper();
+    void refreshPaper(bool scrolling = false);
     void start(Motion m, int ms);
     void finishMotion();
     void releaseCutter(bool cancel);

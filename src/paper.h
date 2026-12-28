@@ -20,8 +20,11 @@ constexpr int shadowDepth = 28;
 void shadow(QPainter &p, QSizeF size, int skin);
 void mark(QPainter &p, QRectF box, QColor ink, bool circle, bool done);
 QPainterPath tornTop(int skin, QSizeF size);
+struct ScrollCache {
+    qint64 key = 0;
+};
 QPixmap render(const QJsonObject &note, int next, qreal dpr, QList<QRect> *checks = nullptr, int scroll = 0,
-               int *maxScroll = nullptr, int maxHeight = 680);
+               int *maxScroll = nullptr, int maxHeight = 680, ScrollCache *cache = nullptr);
 } // namespace Paper
 
 class Notes : public QObject {

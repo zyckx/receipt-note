@@ -3,6 +3,7 @@
 #include "ui.h"
 #include "skinart.h"
 #include "choice.h"
+#include "scrollbar.h"
 #include "hotkey.h"
 #include "themes.h"
 #include <QCheckBox>
@@ -95,7 +96,7 @@ class Panel : public QDialog {
         scroll->setWidgetResizable(true);
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         inner->addWidget(scroll);
-        styleScrollMenu(scroll->verticalScrollBar());
+        FluentScrollBar::install(scroll, skinAt(0).ink);
     }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
@@ -218,12 +219,10 @@ void Printer::populate(QWidget *window) {
                 "QToolButton#close:hover {background:%3;}"
                 "QPushButton:disabled{color:#989793;} QFrame#card{background:%4;border-radius:7px;border:1px "
                 "solid %3;}"
-                "QPushButton#danger {color:%6;}"
-                "QScrollBar:vertical{background:transparent;width:6px;margin:0;}QScrollBar::handle:vertical{"
-                "background:%3;border-radius:3px;min-height:22px;}"
-                "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}")
+                "QPushButton#danger {color:%6;}")
             .arg(s.panel.name(), s.ink.name(), line, field, accent, skin == 3 ? "#ffa078" : "#ac3326"));
     auto *scroll = window->findChild<QScrollArea *>("content");
+    static_cast<FluentScrollBar *>(scroll->verticalScrollBar())->setInk(s.ink);
     int offset = scroll->verticalScrollBar()->value();
     if (auto *old = scroll->takeWidget()) {
         old->hide();

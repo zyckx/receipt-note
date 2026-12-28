@@ -4,6 +4,7 @@
 #include "disposal.h"
 #include "model.h"
 #include "sound.h"
+#include "scrollbar.h"
 #include "ui.h"
 
 #include <QApplication>
@@ -105,8 +106,8 @@ struct Slip {
     int limit = 680;
     int id() const { return note.value("id").toInt(); }
 
-    void render(qreal dpr) {
-        face = Paper::render(note, id(), dpr, &checks, scroll, &range, limit);
+    void render(qreal dpr, Paper::ScrollCache *cache) {
+        face = Paper::render(note, id(), dpr, &checks, scroll, &range, limit, cache);
         scroll = qMin(scroll, range);
         rect.setSize(face.deviceIndependentSize().toSize());
     }
@@ -256,6 +257,7 @@ class NoteWindow final : public QWidget {
   private:
     void buildTools();
     void refreshTools();
+    void syncScroll();
     void toolAction(const QString &key);
     void capturePaper();
     void localCue(const QString &name);
@@ -278,6 +280,8 @@ class NoteWindow final : public QWidget {
     int dropTarget(QPoint global) const;
 
     QList<Slip> slips;
+    FluentScrollBar *bar = nullptr;
+    Paper::ScrollCache cache;
     CueContext audio;
     QFrame *tools = new QFrame(this);
     QToolButton *returnBtn = nullptr;
@@ -343,6 +347,8 @@ NoteWindow::NoteWindow(Notes *o, Role r, int number, QWidget *parent)
             owner->order.removeAll(id);
             owner->loose.remove(id);
             dismiss();
+        } else if (ending == Slide) {
+            syncScroll();
         }
         update();
     });
@@ -487,6 +493,8 @@ void NoteWindow::animate(Motion kind) {
         setEnabled(true);
     }
     motion = kind;
+    if (bar)
+        bar->hide();
     showTools(false);
     fx.stop();
     if (kind == Still)
@@ -540,6 +548,7 @@ void NoteWindow::populate(const QJsonArray &data) {
     const auto settings = owner->model->settings();
     if (skin != settings.value("skin").toInt() || language != settings.value("language").toString()) {
         skin = settings.value("skin").toInt();
+        setProperty("skin", skin);
         language = settings.value("language").toString();
         refreshTools();
     }
@@ -563,7 +572,7 @@ void NoteWindow::populate(const QJsonArray &data) {
         if (slip.note != note || slip.face.devicePixelRatio() != devicePixelRatioF()) {
             slip.note = note;
             slip.limit = role == Pulled ? 660 : 680;
-            slip.render(devicePixelRatioF());
+            slip.render(devicePixelRatioF(), role == Stack ? nullptr : &cache);
         }
         const int w = slip.rect.width();
         static constexpr int offsets[]{3, -8, 8, 1, 6};
@@ -591,6 +600,7 @@ void NoteWindow::populate(const QJsonArray &data) {
     tools->move(right + 6, role == Pulled ? 46 : role == Stack ? 49 : 30);
     if (returnBtn)
         returnBtn->move(natural.width() - 42, 10);
+    syncScroll();
     pin(pinned || owner->inspected == this);
     update();
 }
@@ -600,8 +610,38 @@ void NoteWindow::setLimit(int height) {
     const int limit = height - 30 - Paper::shadowDepth;
     if (limit < slip.rect.height() || (slip.range && limit != slip.limit)) {
         slip.limit = limit;
-        slip.render(devicePixelRatioF());
+        slip.render(devicePixelRatioF(), &cache);
+        syncScroll();
     }
+}
+
+void NoteWindow::syncScroll() {
+    if (role == Preview || motion != Still)
+        return;
+    const auto &slip = slips.first();
+    const int range = role == Stack ? maxOffset : slip.range;
+    if (!range) {
+        if (bar)
+            bar->hide();
+        return;
+    }
+    if (!bar) {
+        bar = new FluentScrollBar(this);
+        bar->setObjectName(role == Stack ? "stackScroll" : "noteScroll");
+        connect(bar, &QScrollBar::valueChanged, this, [this](int value) {
+            if (role == Stack) {
+                offset = value;
+            } else {
+                auto &current = slips.first();
+                current.scroll = value;
+                current.render(devicePixelRatioF(), &cache);
+            }
+            update();
+        });
+    }
+    const auto page = role == Stack ? QRect(0, 22, tools->x() - 6, natural.height() - 22 - Paper::shadowDepth)
+                                    : slip.rect;
+    bar->setPaper(page, range, role == Stack ? offset : slip.scroll, slip.note.value("paper").toString());
 }
 
 void NoteWindow::pin(bool on) {
@@ -704,14 +744,6 @@ void NoteWindow::paintEvent(QPaintEvent *) {
         feather({0, h - 14, w, 14}, {0, h}, {0, h - 14});
         return;
     }
-    if (role == Stack && maxOffset) {
-        p.resetTransform();
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor(120, 120, 120, 150));
-        const int thumb = qMax(18, (height() - 26) * height() / (height() + maxOffset));
-        p.drawRoundedRect(QRect(width() - 6, 23 + (height() - 26 - thumb) * offset / maxOffset, 4, thumb), 2,
-                          2);
-    }
     if (!tools->isHidden() || role == Stack) {
         p.resetTransform();
         // A fully transparent strip in a layered Windows window doesn't receive hover.
@@ -781,8 +813,9 @@ bool NoteWindow::toolbarHit(QPoint point) const {
         return true;
     if (role == Stack)
         return QRect(tools->x() - 18, tools->y(), 18, tools->height()).contains(point);
+    const int reach = bar && bar->isVisible() ? 18 : 11;
     return !slips.isEmpty() && slips.first().rect.contains(point) &&
-           point.x() >= slips.first().rect.right() - 11;
+           point.x() >= slips.first().rect.right() - reach;
 }
 
 #ifdef Q_OS_WIN
@@ -790,7 +823,8 @@ bool NoteWindow::nativeEvent(const QByteArray &type, void *message, qintptr *res
     auto *msg = static_cast<MSG *>(message);
     if (msg->message == WM_NCHITTEST && !pressed) {
         const QPoint point = mapFromGlobal(QCursor::pos());
-        if (layerAt(point) < 0 && !dragHit(point) && !toolbarHit(point) &&
+        if (!(bar && bar->isVisible() && bar->geometry().contains(point)) &&
+            layerAt(point) < 0 && !dragHit(point) && !toolbarHit(point) &&
             (!returnBtn || !returnBtn->geometry().contains(point))) {
             *result = HTTRANSPARENT;
             return true;
@@ -900,18 +934,10 @@ void NoteWindow::mouseReleaseEvent(QMouseEvent *e) {
 }
 
 void NoteWindow::wheelEvent(QWheelEvent *e) {
-    const int delta = e->pixelDelta().isNull() ? e->angleDelta().y() / 2 : e->pixelDelta().y();
-    if (role == Stack) {
-        offset = qBound(0, offset - delta, maxOffset);
-    } else {
-        auto &slip = slips.first();
-        const int next = qBound(0, slip.scroll - delta, slip.range);
-        if (next == slip.scroll)
-            return;
-        slip.scroll = next;
-        slip.render(devicePixelRatioF());
-    }
-    update();
+    if (bar && bar->isVisible())
+        bar->wheelEvent(e);
+    else
+        e->ignore();
 }
 
 void NoteWindow::leaveEvent(QEvent *) {
@@ -928,6 +954,10 @@ void NoteWindow::keyPressEvent(QKeyEvent *e) {
     } else if (e->key() == Qt::Key_Menu || e->key() == Qt::Key_F10) {
         showTools(true);
         tools->findChildren<QToolButton *>().first()->setFocus(Qt::ShortcutFocusReason);
+    } else if (bar && bar->isVisible() && (e->key() == Qt::Key_Home || e->key() == Qt::Key_End ||
+               e->key() == Qt::Key_Up || e->key() == Qt::Key_Down ||
+               e->key() == Qt::Key_PageUp || e->key() == Qt::Key_PageDown)) {
+        bar->keyPressEvent(e);
     } else {
         QWidget::keyPressEvent(e);
     }

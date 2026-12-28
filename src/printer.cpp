@@ -1,4 +1,5 @@
 #include "printer.h"
+#include "scrollbar.h"
 #include "dialogs.h"
 #include "ui.h"
 #include "skinart.h"
@@ -171,13 +172,20 @@ Printer::Printer(Model &state, QString file)
     menu.setObjectName("trayMenu");
     entry->setObjectName("entry");
     entry->setFrameStyle(QFrame::NoFrame);
-    entry->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    FluentScrollBar::install(entry, skinAt(0).text);
     entry->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     entry->setTabChangesFocus(true);
     entry->document()->setDocumentMargin(0);
     entry->setStyleSheet("QPlainTextEdit{background:transparent;border:none;padding:0;}");
     entry->viewport()->setAutoFillBackground(false);
     entry->installEventFilter(this);
+    paperScroll = new FluentScrollBar(this);
+    paperScroll->setObjectName("paperScroll");
+    paperScroll->hide();
+    connect(paperScroll, &QScrollBar::valueChanged, this, [this] {
+        if (printed() && paperScroll->isVisible())
+            refreshPaper(true);
+    });
     auto key = [this](QString name, auto fn) {
         auto *b = new Key(this);
         keys[name] = b;
@@ -449,7 +457,7 @@ void Printer::dispatch(QString type, QJsonObject args) {
     if (type == "deleteArchived" || (type == "delete" && args["archived"].toBool()))
         cue("tear");
     if (type == "print") {
-        scroll = 0;
+        paperScroll->setValue(0);
         printerCue("print");
     }
     // Show the new window at the last falling frame before shrinking the printer.
@@ -511,6 +519,7 @@ void Printer::layoutMachine() {
         housing.devicePixelRatio() != devicePixelRatioF()) {
         w = width;
         skin = theme;
+        setProperty("skin", skin);
         cachedNumber = next;
         cachedBody = settings["body"].toString();
         housing = machine(skin, w, next, devicePixelRatioF(), cachedBody);
@@ -530,6 +539,7 @@ void Printer::layoutMachine() {
     entry->setAccessibleName(label("请输入…"));
     const auto &a = art[skin];
     entry->setDisplay(skin, settings.value("language").toString());
+    static_cast<FluentScrollBar *>(entry->verticalScrollBar())->setInk(s.text);
     auto pal = entry->palette();
     pal.setColor(QPalette::Text, s.text);
     QColor placeholder = s.text;
@@ -561,6 +571,7 @@ void Printer::layoutMachine() {
     QString stackIcon = stacked ? "unstack" : "stack", stackName = stacked ? "取消叠放" : "一键叠放";
     rail->setVisible(!collapsed() && hasPaper);
     if (collapsed()) {
+        paperScroll->hide();
         setFixedSize(48, 160);
         button("dock", "展开主机", {8, 8, 32, 32}, "dock");
         keys["dock"]->setProperty("right", model.state.value("dockSide") == "right");
@@ -623,7 +634,7 @@ void Printer::layoutMachine() {
     update();
 }
 
-void Printer::refreshPaper() {
+void Printer::refreshPaper(bool scrolling) {
     if (collapsed())
         return;
     const int limit = qMax(80, qMin(680, screen()->availableGeometry().height() - 300));
@@ -631,14 +642,22 @@ void Printer::refreshPaper() {
         auto n = model.pending();
         n["language"] = model.settings().value("language");
         n["skin"] = skin;
-        paper = Paper::render(n, model.state.value("next").toInt(), devicePixelRatioF(), nullptr, scroll,
-                              &maxScroll, limit);
-        scroll = qBound(0, scroll, maxScroll);
-        paperStart = {12 + (w - qRound(paper.deviceIndependentSize().width())) / 2, art[skin].paperTop()};
-        // Rasterize the diffuse shadow once, not 29 translucent paths on every rotating frame.
+        int range;
+        paper = Paper::render(n, model.state.value("next").toInt(), devicePixelRatioF(), nullptr,
+                              paperScroll->value(), &range, limit, &paperCache);
         const auto size = paper.deviceIndependentSize();
+        if (scrolling) {
+            update(QRect(paperStart, size.toSize()));
+            return;
+        }
+        paperStart = {12 + (w - qRound(size.width())) / 2, art[skin].paperTop()};
+        const QRect page(paperStart, size.toSize());
+        paperScroll->setPaper(page, range, qMin(paperScroll->value(), range), n.value("paper").toString());
+        if (motion != Idle && motion != Return)
+            paperScroll->hide();
         const auto dpr = paper.devicePixelRatio();
-        paperShadow = QPixmap(paper.size() + QSize(qCeil(36 * dpr), qCeil(Paper::shadowDepth * dpr)));
+        const auto shadowSize = paper.size() + QSize(qCeil(36 * dpr), qCeil(Paper::shadowDepth * dpr));
+        paperShadow = QPixmap(shadowSize);
         paperShadow.setDevicePixelRatio(dpr);
         paperShadow.fill(Qt::transparent);
         QPainter shade(&paperShadow);
@@ -646,6 +665,9 @@ void Printer::refreshPaper() {
         shade.translate(12, 0);
         Paper::shadow(shade, size, skin);
     } else {
+        paperScroll->hide();
+        paperScroll->setRange(0, 0);
+        paperCache = {};
         paper = QPixmap();
         paperShadow = QPixmap();
     }
@@ -694,12 +716,9 @@ void Printer::mousePressEvent(QMouseEvent *e) {
         windowHandle()->startSystemMove();
 }
 void Printer::wheelEvent(QWheelEvent *e) {
-    if (printed() && motion != Sweep && motion != Drop && e->position().y() >= paperStart.y() &&
-        maxScroll > 0) {
-        scroll = qBound(0, scroll - e->angleDelta().y() / 3, maxScroll);
-        refreshPaper();
-        e->accept();
-    } else
+    if (paperScroll->isVisible() && e->position().y() >= paperStart.y())
+        paperScroll->wheelEvent(e);
+    else
         QWidget::wheelEvent(e);
 }
 bool Printer::eventFilter(QObject *o, QEvent *e) {
@@ -781,6 +800,8 @@ void Printer::cutterAt(qreal x) {
 void Printer::start(Motion m, int ms) {
     frame.stop();
     motion = m;
+    if (m != Return)
+        paperScroll->hide();
     from = cutX;
     frame.setDuration(ms);
     frame.start();
@@ -800,6 +821,7 @@ void Printer::finishMotion() {
         cutterAt(0);
         dispatch(end == RetractEdit ? "edit" : "void");
     } else {
+        paperScroll->setVisible(!collapsed() && printed() && paperScroll->maximum() > 0);
         keys["cutter"]->setEnabled(printed());
         keys["cutNow"]->setEnabled(printed());
     }

@@ -3,6 +3,7 @@
 #include "skinart.h"
 #include "themes.h"
 #include "ui.h"
+#include <QCache>
 #include <QPixmapCache>
 #include <cmath>
 #include <string_view>
@@ -363,7 +364,7 @@ void Paper::sample(QPainter &p, QRectF box, const QString &id, int skin) {
 }
 
 QPixmap Paper::render(const QJsonObject &note, int next, qreal dpr, QList<QRect> *checks, int scroll,
-                      int *maxScroll, int maxHeight) {
+                      int *maxScroll, int maxHeight, ScrollCache *cache) {
     const int skin = paperSkin(note.value("skin").toInt());
     const auto &s = stocks[skin];
     const int index = themeIndex(note.value("paper").toString());
@@ -382,6 +383,46 @@ QPixmap Paper::render(const QJsonObject &note, int next, qreal dpr, QList<QRect>
     const qreal k = art[skin].scale();
     const int w = qRound(logicalW / k);
     const int id = note.value("id").toInt(note.value("sourceId").toInt());
+    struct Slice {
+        QImage stock, content;
+        QJsonObject note;
+        QList<QRect> checks;
+        int next, limit, range, first, last, sheetHeight;
+        qreal dpr;
+    };
+    // Shared budget fits a wide 300% receipt plus one viewport of prefetch.
+    static QCache<qint64, Slice> slices(24 * 1024 * 1024);
+    auto viewport = [&](const Slice &slice) {
+        if (maxScroll)
+            *maxScroll = slice.range;
+        if (checks) {
+            *checks = slice.checks;
+            for (auto &box : *checks)
+                if (box.isValid())
+                    box.translate(0, -scroll);
+        }
+        // The teeth and slot shadow stay fixed. Only ink, ornaments and punch holes move.
+        auto stock = slice.stock;
+        QPainter layer(&stock);
+        layer.setCompositionMode(QPainter::CompositionMode_SourceAtop);
+        layer.drawImage(0, -qRound((scroll - slice.first) * dpr), slice.content);
+        layer.setRenderHint(QPainter::Antialiasing);
+        layer.scale(k * dpr, k * dpr);
+        layer.translate(0, -scroll / k);
+        cutouts(layer, mode, w, slice.sheetHeight, qRound(scroll / k), qRound(maxHeight / k));
+        layer.end();
+        stock.setDevicePixelRatio(dpr);
+        return QPixmap::fromImage(std::move(stock));
+    };
+    if (cache) {
+        const auto *saved = slices.object(cache->key);
+        if (saved && saved->dpr == dpr && saved->limit == maxHeight && saved->next == next && saved->note == note) {
+            scroll = qBound(0, scroll, saved->range);
+            if (scroll >= saved->first && scroll <= saved->last)
+                return viewport(*saved);
+        }
+        slices.remove(cache->key);
+    }
     const int meta = note.value("date").toBool() ? 41 : 0;
     const bool bars = note.value("barcode").toBool(true);
     QFont normal = thermal ? typeface(skin, px, note.value("language").toString(), false)
@@ -494,6 +535,7 @@ QPixmap Paper::render(const QJsonObject &note, int next, qreal dpr, QList<QRect>
     if (checks)
         checks->clear();
     const int h = qRound(logicalH / k);
+    const QSize pixels(qRound(logicalW * dpr), qRound(logicalH * dpr));
     QImage raster(w, h, QImage::Format_ARGB32_Premultiplied);
     raster.fill(Qt::transparent);
     QPainter p(&raster);
@@ -502,7 +544,22 @@ QPixmap Paper::render(const QJsonObject &note, int next, qreal dpr, QList<QRect>
     if (note.value("id").toInt() > 0)
         p.setClipPath(edge(skin, raster.size(), true), Qt::IntersectClip);
     stockTexture(p, skin, w, h, theme.stock);
-    p.translate(0, -scroll / k);
+    std::unique_ptr<Slice> slice;
+    if (cache && range) {
+        // Prefetch half a viewport on each side, never a raster as tall as the full note.
+        const int first = qMax(0, scroll - logicalH / 2), last = qMin(range, scroll + logicalH / 2);
+        p.end();
+        slice.reset(new Slice{{}, {}, note, {}, next, maxHeight, range, first, last, sheetHeight, dpr});
+        slice->stock = raster.scaled(pixels, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        raster = QImage(w, h + qRound((last - first) / k), QImage::Format_ARGB32_Premultiplied);
+        raster.fill(Qt::transparent);
+        p.begin(&raster);
+        p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+        p.setClipRect(raster.rect());
+        p.translate(0, -first / k);
+    } else {
+        p.translate(0, -scroll / k);
+    }
     pattern(p, index, w, sheetHeight);
     if (classic) {
         stamp(p, skin, s.titleY, w, ink);
@@ -521,11 +578,13 @@ QPixmap Paper::render(const QJsonObject &note, int next, qreal dpr, QList<QRect>
     }
     int lineNumber = 0;
     for (const auto &row : rows) {
-        if (checks)
-            checks->append(
-                row.check.isValid()
-                    ? QTransform::fromScale(k, k).mapRect(row.check).translated(0, -scroll).toAlignedRect()
-                    : QRect());
+        if (checks || slice) {
+            const QRect box = QTransform::fromScale(k, k).mapRect(row.check).toAlignedRect();
+            if (slice)
+                slice->checks.append(box);
+            else
+                checks->append(box.isValid() ? box.translated(0, -scroll) : QRect());
+        }
         ++lineNumber;
         const int mid = row.top + qRound(step / 2.);
         if (mode == Focus && !row.title) {
@@ -612,18 +671,19 @@ QPixmap Paper::render(const QJsonObject &note, int next, qreal dpr, QList<QRect>
             codeIn(p, s, {start, barcodeY, length, page.barHeight}, number, ink);
         }
     }
-    cutouts(p, mode, w, sheetHeight, qRound(scroll / k), h);
-    if (range > 0) {
-        p.resetTransform();
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor(ink.red(), ink.green(), ink.blue(), 90));
-        const qreal thumb = qMax(18., (logicalH - 18.) * logicalH / fullHeight);
-        p.drawRoundedRect(
-            QRectF(w - 6. / k, (6 + (logicalH - 18. - thumb) * scroll / range) / k, 3. / k, thumb / k), 4, 4);
+    if (slice) {
+        p.end();
+        const auto size = pixels + QSize(0, qRound((slice->last - slice->first) * dpr));
+        slice->content = raster.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        const auto bytes = slice->stock.sizeInBytes() + slice->content.sizeInBytes();
+        cache->key = slice->stock.cacheKey();
+        const auto frame = viewport(*slice);
+        slices.insert(cache->key, slice.release(), bytes);
+        return frame;
     }
+    cutouts(p, mode, w, sheetHeight, qRound(scroll / k), h);
     p.end();
-    auto out = QPixmap::fromImage(raster.scaled(qRound(logicalW * dpr), qRound(logicalH * dpr),
-                                                Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+    auto out = QPixmap::fromImage(raster.scaled(pixels, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
     out.setDevicePixelRatio(dpr);
     return out;
 }

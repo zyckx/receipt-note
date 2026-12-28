@@ -22,9 +22,11 @@
 #include <QScreen>
 #include <QSignalSpy>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSet>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QWheelEvent>
 #include <QWindow>
 #include <array>
 #include <climits>
@@ -187,6 +189,189 @@ static int checkLocales(Model &model, const QString &file, const QDir &screens) 
         }
     }
     std::puts("Qt locale checks passed.");
+    return 0;
+}
+
+static int checkScroll(Model &model, const QString &file, const QDir &screens) {
+    Printer printer(model, file);
+    printer.openPrinter();
+    auto *entry = printer.findChild<QPlainTextEdit *>("entry");
+    auto *fx = printer.findChild<QVariantAnimation *>("printerMotion");
+    CHECK(entry && fx && !entry->verticalScrollBar()->isVisible());
+
+    // Only spontaneous wheel events bubble from a closed combo to the enclosing scroll area.
+    auto wheel = [](QWidget *w, QPoint pos, int angle, int pixels = 0, Qt::ScrollPhase phase = Qt::NoScrollPhase) {
+        QWheelEvent event(pos, w->mapToGlobal(pos), {0, pixels}, {0, angle}, Qt::NoButton, Qt::NoModifier,
+                          phase, false);
+        QSpontaneKeyEvent::setSpontaneous(&event);
+        qApp->notify(w->windowHandle(), &event);
+    };
+
+    // Dispatch through the window: Qt must hit the thumb instead of dragging or opening the slip.
+    auto drag = [&](QScrollBar *bar, const QString &name) {
+        CHECK(bar && bar->width() == 14 && bar->isEnabled());
+        WAIT(bar->isVisible() && bar->maximum() > 0);
+        auto *window = bar->window();
+        const auto at = window->pos();
+        const auto top = bar->mapTo(window, QPoint(7, 9));
+        const auto bottom = bar->mapTo(window, QPoint(7, bar->height() - 2));
+        bar->setValue(0);
+        QTest::mousePress(window->windowHandle(), Qt::LeftButton, Qt::NoModifier, top);
+        CHECK(bar->isSliderDown());
+        QTest::mouseMove(window->windowHandle(), bottom);
+        QTest::qWait(160);
+        CHECK(bar->value() == bar->maximum());
+        CHECK(window->grab().save(screens.filePath("scroll-" + name + ".png")));
+        QTest::mouseRelease(window->windowHandle(), Qt::LeftButton, Qt::NoModifier, bottom);
+        CHECK(!bar->isSliderDown() && window->pos() == at);
+        QTest::mouseClick(window->windowHandle(), Qt::LeftButton, Qt::NoModifier, top);
+        CHECK(bar->value() < bar->maximum());
+        bar->setValue(0);
+        return 0;
+    };
+
+    CHECK(click(&printer, "settings"));
+    auto *panel = visibleWindow("settings-panel");
+    CHECK(panel);
+    panel->setFixedHeight(440);
+    auto *area = panel->findChild<QScrollArea *>("content");
+    CHECK(area && QTest::qWaitForWindowActive(panel));
+    auto *language = area->widget()->findChild<QComboBox *>("language");
+    auto *bar = area->verticalScrollBar();
+    CHECK(language && bar->objectName() == "fluentScroll");
+    WAIT(bar->maximum() > 0);
+    area->ensureWidgetVisible(language);
+    const auto settings = model.settings();
+    const int initial = bar->value();
+    QSignalSpy steps(bar, &QScrollBar::valueChanged);
+    wheel(panel, language->mapTo(panel, language->rect().center()), -120);
+    WAIT(steps.count() >= 2);
+    CHECK(bar->value() > initial && model.settings() == settings);
+    QTest::qWait(170);
+    CHECK(drag(bar, "settings") == 0);
+    // Reversing direction while a wheel step is still moving must cancel its old target.
+    const QPoint middle = area->viewport()->mapTo(panel, area->viewport()->rect().center());
+    wheel(panel, middle, -120);
+    WAIT(bar->value() > 0);
+    wheel(panel, middle, 120);
+    WAIT(bar->value() == 0);
+    QTest::qWait(180);
+    CHECK(!bar->value() && model.settings() == settings);
+    auto *sound = area->widget()->findChild<QComboBox *>("printerSound");
+    CHECK(sound);
+    area->ensureWidgetVisible(sound);
+    sound->setMaxVisibleItems(4);
+    sound->showPopup();
+    WAIT(sound->view()->isVisible());
+    QTest::qWait(160);
+    auto *choices = sound->view()->verticalScrollBar();
+    CHECK(choices->objectName() == "fluentScroll" && drag(choices, "choices") == 0);
+    QTest::keyClick(sound->view(), Qt::Key_Escape);
+    CHECK(model.settings() == settings);
+    auto *paper = area->widget()->findChild<QComboBox *>("paper");
+    CHECK(paper);
+    QTest::qWait(170);
+    area->ensureWidgetVisible(paper);
+    paper->showPopup();
+    auto *popup = paper->view()->window();
+    WAIT(popup->isVisible());
+    auto *view = paper->view()->viewport();
+    auto swipe = [&](int pixels, Qt::ScrollPhase phase) {
+        wheel(popup, view->mapTo(popup, view->rect().center()), 0, pixels, phase);
+    };
+    auto *first = button(popup, "paper-group-0"), *second = button(popup, "paper-group-1");
+    CHECK(first && second);
+    swipe(-2, Qt::ScrollBegin);
+    CHECK(first->isChecked());
+    swipe(-100, Qt::ScrollUpdate);
+    swipe(-100, Qt::ScrollMomentum);
+    swipe(-1, Qt::ScrollEnd);
+    CHECK(second->isChecked());
+    QTest::keyClick(paper->view(), Qt::Key_Escape);
+    CHECK(model.settings() == settings);
+    panel->close();
+
+    QStringList rows;
+    for (int i = 1; i <= 72; ++i)
+        rows << QString("□ 任务%1").arg(i);
+    const auto text = rows.join('\n');
+    entry->setPlainText(text);
+    CHECK(entry->verticalScrollBar()->objectName() == "fluentScroll");
+    CHECK(drag(entry->verticalScrollBar(), "entry") == 0);
+    CHECK(entry->toPlainText() == text && click(&printer, "print"));
+    auto *pendingBar = printer.findChild<QScrollBar *>("paperScroll");
+    CHECK(pendingBar && !pendingBar->isVisible());
+    fx->setCurrentTime(fx->duration());
+    CHECK(drag(pendingBar, "printed") == 0);
+    wheel(&printer, pendingBar->geometry().center() - QPoint(40, 0), 0, -23);
+    CHECK(pendingBar->value() == 23);
+    printer.dispatch("collapse", {{"value", true}, {"side", "left"}});
+    CHECK(!pendingBar->isVisible());
+    printer.recall();
+    CHECK(pendingBar->isVisible() && pendingBar->value() == 23);
+    CHECK(model.pending()["text"] == text && click(&printer, "cutNow"));
+    CHECK(!pendingBar->isVisible());
+    fx->setCurrentTime(fx->duration());
+    fx->setCurrentTime(fx->duration());
+    auto *note = visibleWindow("note-1");
+    CHECK(note && model.pending().isEmpty());
+    WAIT(!entry->verticalScrollBar()->isVisible());
+    auto *slip = note->findChild<QScrollBar *>("noteScroll");
+    CHECK(drag(slip, "note") == 0);
+    QTest::mouseMove(note->windowHandle(), {65, 90});
+    wheel(note, {65, 90}, 0, -20);
+    CHECK(slip->value() == 20);
+    QTest::qWait(190);
+    const auto thin = slip->grab().toImage();
+    CHECK(note->grab().save(screens.filePath("scroll-thin.png")));
+    QTest::mouseMove(note->windowHandle(), slip->geometry().center());
+    QTest::qWait(180);
+    CHECK(slip->grab().toImage() != thin && note->grab().save(screens.filePath("scroll-hover.png")));
+    QTest::mouseMove(note->windowHandle(), {65, 90});
+    QTest::qWait(1100);
+    CHECK(slip->grab().toImage() != thin && note->grab().save(screens.filePath("scroll-idle.png")));
+    QTest::keyClick(note, Qt::Key_End);
+    CHECK(slip->value() == slip->maximum());
+    auto ticket = model.note(1);
+    ticket["skin"] = settings["skin"];
+    ticket["language"] = settings["language"];
+    QList<QRect> checks;
+    Paper::render(ticket, 1, note->devicePixelRatioF(), &checks, slip->value(), nullptr,
+                  note->height() - 30 - Paper::shadowDepth);
+    CHECK(checks.size() == rows.size() && checks.last().isValid());
+    QTest::mouseClick(note->windowHandle(), Qt::LeftButton, Qt::NoModifier, checks.last().center() + QPoint(10, 30));
+    const auto lines = model.note(1)["lines"].toArray();
+    CHECK(lines.last().toObject()["check"] == true && lines.first().toObject()["check"] == false);
+    printer.dispatch("noteSetting", {{"id", 1}, {"key", "paper"}, {"value", "orbit"}});
+    CHECK(model.note(1)["paper"] == "orbit" && drag(slip, "dark") == 0);
+
+    for (int i = 2; i <= 24; ++i)
+        CHECK(model.apply("memo", {{"text", QString("便签 %1").arg(i)}}));
+    printer.dispatch("stackAll");
+    auto *deck = visibleWindow("stack");
+    CHECK(deck);
+    auto *stack = deck->findChild<QScrollBar *>("stackScroll");
+    CHECK(drag(stack, "stack") == 0);
+    QTest::keyClick(deck, Qt::Key_PageDown);
+    CHECK(stack->value() > 0);
+    QTest::keyClick(deck, Qt::Key_Home);
+    CHECK(stack->value() == 0);
+    CHECK(model.stack().size() == 24 && !visibleWindow("pulled-1"));
+    QTest::mouseClick(deck, Qt::LeftButton, Qt::NoModifier, {145, 65});
+    auto *pulled = visibleWindow("pulled-1");
+    CHECK(pulled);
+    WAIT(pulled->findChild<QScrollBar *>("noteScroll") &&
+         pulled->findChild<QScrollBar *>("noteScroll")->isVisible());
+    CHECK(drag(pulled->findChild<QScrollBar *>("noteScroll"), "pulled") == 0);
+    QTest::mouseClick(pulled, Qt::RightButton, Qt::NoModifier, {55, 80});
+    CHECK(click(pulled, "trash"));
+    WAIT(model.note(1).isEmpty() && model.stack().size() == 23);
+    printer.dispatch("archiveStack");
+    printer.panel("archive");
+    auto *archive = visibleWindow("archive-panel");
+    CHECK(archive && drag(archive->findChild<QScrollArea *>("content")->verticalScrollBar(), "archive") == 0);
+    CHECK(model.desktop().isEmpty() && model.note(24)["archived"] == true);
+    std::puts("Qt scroll checks passed.");
     return 0;
 }
 
@@ -559,6 +744,14 @@ static int checkPaper(QJsonObject ticket, const QDir &screens) {
     CHECK(bottom.size() == top.size() && bottom.toImage() != top.toImage() && checks.size() == lines.size());
     CHECK(!bottom.rect().intersects(checks.first()) && bottom.rect().contains(checks.last()));
     CHECK(bottom.save(screens.filePath("ticket-bottom.png")));
+    Paper::ScrollCache cache;
+    QList<QRect> cached;
+    Paper::render(ticket, 1, 1, &cached, 0, nullptr, limit, &cache);
+    const auto key = cache.key;
+    Paper::render(ticket, 1, 1, &cached, 16, nullptr, limit, &cache);
+    CHECK(key && key == cache.key);
+    Paper::render(ticket, 1, 1, &cached, range, nullptr, limit, &cache);
+    CHECK(cached == checks);
 
     themed["skin"] = 1;
     themed["textSize"] = "large";
@@ -1056,6 +1249,8 @@ int main(int argc, char **argv) {
     Model model;
     CHECK(model.load(file) && model.settings().value("skin").toInt(-1) == 0);
     CHECK(model.apply("setting", {{"key", "sound"}, {"value", false}}));
+    if (app.arguments().contains("--scroll"))
+        return checkScroll(model, file, screens);
     const bool locales = app.arguments().contains("--locales");
     if (locales || app.arguments().contains("--choices")) {
         const int result = locales ? checkLocales(model, file, screens) : checkChoices(model, file);

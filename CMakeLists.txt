@@ -29,7 +29,7 @@ endif()
 set(sources src/model.cpp src/paper.cpp src/themes.h src/patterns.cpp src/illustrations.cpp src/landscapes.cpp
     src/notes.cpp src/paper.h src/disposal.cpp src/plane.cpp src/ui.cpp
     src/skin.cpp src/devices.cpp src/radio.cpp src/typewriter.cpp src/naiwa.cpp src/printer.cpp
-    src/panels.cpp src/choice.cpp src/choice.h src/flyout.cpp src/dialogs.cpp
+    src/panels.cpp src/choice.cpp src/choice.h src/flyout.cpp src/dialogs.cpp src/scrollbar.cpp
     src/sound.cpp src/printersounds.cpp src/hotkey.cpp src/hotkey.h)
 set(laugh resources/naiwa/print.pcm resources/naiwa/cutter.pcm resources/naiwa/laughAgain.pcm
           resources/naiwa/eat.pcm)
@@ -91,5 +91,6 @@ if(RECEIPT_TESTS)
     add_test(NAME ui COMMAND ui_test)
     add_test(NAME choices COMMAND ui_test --choices)
     add_test(NAME locales COMMAND ui_test --locales)
-    set_tests_properties(ui choices locales PROPERTIES RESOURCE_LOCK desktop)
+    add_test(NAME scroll COMMAND ui_test --scroll)
+    set_tests_properties(ui choices locales scroll PROPERTIES RESOURCE_LOCK desktop)
 endif()
