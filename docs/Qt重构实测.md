@@ -1,4 +1,4 @@
-运行 `dist/ReceiptNote.exe`。Windows x64 版使用 C++17、Qt 6.10.2 Widgets 和 QPainter，Qt、Windows 平台插件、MSVC 运行库、字体和图标静态打包。运行时不需要浏览器、WebEngine 或 Node.js。Qt Network 通过当前用户的本机管道传递唤醒和新建备忘录命令。
+运行 [精简版 ReceiptNote.exe](../dist/精简版/ReceiptNote.exe)。Windows x64 版使用 C++17、Qt 6.10.2 Widgets 和 QPainter，Qt、Windows 平台插件、MSVC 运行库、字体和图标静态打包。运行时不需要浏览器、WebEngine 或 Node.js。Qt Network 通过当前用户的本机管道传递唤醒和新建备忘录命令。
 
 应用窗口、系统托盘和 EXE 共用[票根 R 图标](../resources/receipt.ico)。[矢量稿](../resources/receipt.svg)和[透明 PNG](../output/Qt实机/应用图标.png)可单独使用。
 
@@ -14,6 +14,10 @@
 - Ctrl+Alt+N 可从其他应用呼出主机，按键可在设置中切换或关闭。AI 客户端可用 [MCP 或 Skill](../README.md#ai-备忘录) 一次保存一张备忘录，支持多行和清单。
 - 电源键或 Ctrl+Q 隐藏主机，便签继续显示。点击托盘图标或再次运行同一目录下的 EXE 可显示主机。右击托盘图标，点「退出」结束进程。
 - 设置、主机位置、已出纸待切的票、桌面票和收纳夹写入 EXE 同目录的 `data/receipts.json`，用 QSaveFile 提交。移动存档时退出程序后将 `data` 目录和 EXE 一起带走。未打印的草稿、尚未重印的文字修改保留在内存中。程序使用独立存档，没有读取或迁移原版个人数据。
+
+## 窗口和菜单
+
+设置、收纳夹、编辑区右键菜单、列表格式、托盘菜单、删除确认及错误窗口沿用 Qt Widgets，按当前机身切换外观。简体中文、繁体中文、英语和日语分别使用对应的界面字体。编辑区复用 Qt 的撤销、重做、剪切、复制、粘贴、删除和全选操作，打印后只读。确认永久删除时默认选中取消，按 Esc 也可取消。
 
 ## 下拉框
 
@@ -86,9 +90,9 @@
 
 | 检查 | 结果 |
 |---|---|
-| 静态 Release 构建 | 62,363,648 字节，约 59.47 MiB |
+| 静态 Release 构建 | 48,093,696 字节，约 45.87 MiB，比原来的 59.47 MiB 减少 22.9% |
 | 应用图标 | Qt 解码和 EXE 内嵌资源均核对了 16、20、24、32、40、48、64、128、256 像素九种尺寸 |
-| CTest | model、sound、ui、choices 四组均通过，使用临时存档和示例文本 |
+| CTest | model、sound、ui、choices、locales 五组均通过，使用临时存档和示例文本 |
 | 下拉框 | 九套皮肤的纸张与列表格式菜单、五种删除动画的选择、方向键选择、回车提交、Esc 取消后重开、鼠标选择、贴底上弹、单张改色、批量统一与恢复混合值 |
 | 动画 | 929/930 毫秒切纸边界、拖动 89%/90% 松手、距终点 3 像素、回弹中再次按下、丢失捕获、落点衔接、单张和整摞含抽出窗碎纸 |
 | 鼠标切纸 | 在九款机身上按窗口坐标从轨道中段起拖，指针离开轨道后继续拖到右侧并松手。另向独立运行的 Windows 便携版发送鼠标消息，从滑块和轨道中段分别起拖，检查每次只生成一张小票 |
@@ -103,14 +107,18 @@
 | 备忘录 | 中文、表情、勾选清单和空白输入，冷启动、并发写入、切换热键、编辑中来票、拖动散票及票堆时来票、浏览纸张时来票、从托盘退出及重启恢复 |
 | 隔离启动 | 复制单个 EXE 到本机空目录，PATH 仅留 Windows 和 System32，清除 Qt 插件路径。同时启动两次仅一个进程驻留，关闭到托盘后再运行能唤起，正常退出后文件锁已释放 |
 | 运行库 | 检查 PE 依赖及已加载模块，未发现独立 Qt6、qwindows、MSVCP14 或 VCRUNTIME14 DLL |
-| 显示缩放 | Windows 原生窗口在 125% 下通过全套测试，原四款机身截图与修改前一致。Qt 离屏窗口在 200% 下通过界面和下拉框测试 |
-| 性能采样 | 单文件运行测试期间切换了机身及删除效果，本次不计空闲内存和 CPU |
+| 显示缩放 | Windows 原生窗口在 125% 下通过五组测试。Qt 离屏窗口在 200% 下通过界面、下拉框和四语言交互测试。原四款机身的 16 张外壳、按键、纸纹与票头素材解码后逐像素一致 |
+| 性能采样 | 单独运行并从托盘恢复后静置 30 秒，工作集 48.69 MiB，私有内存 16.17 MiB，进程 CPU 时间增加 31.25 毫秒 |
 
-本次 EXE 的 SHA-256 为 `F0D048931F81404CABB9FD4FF659844399CCFEEFDB2E9696D2D50A7BA2890E95`。尚未在全新 Windows 虚拟机、混合缩放多屏环境中验证，未测扬声器实际出声延迟。
+本次 EXE 的 SHA-256 为 `EDA6369FFE0631B8530DFEDC92CF0ACEF01438BFF8149441C2D4988231143214`。尚未在全新 Windows 虚拟机、混合缩放多屏环境中验证，未测扬声器实际出声延迟。
+
+## 资源压缩
+
+Qt 资源编译器按 10% 门槛压缩字体和 PCM 音效，解包后四套字库和四段音效与原文件逐字节一致。原 PNG 留在源码里，构建时保留待机和吃票用的前两张图集，其余 28 张编码为 WebP。共 300 帧，分辨率和时间轴不变，透明通道逐像素一致。125% 显示比例下，按每帧非透明区域统计，预乘 RGB 通道平均绝对误差为 1.52／255。
 
 ## 重建
 
-本机使用 Visual Studio Professional 2026 的 x64 工具、CMake 和 Ninja。项目已有静态 Qt 前缀时跳过第一行。第一次构建静态库时，脚本下载 Qt 官方 qtbase 源码并核对 SHA-256。
+本机使用 Visual Studio Professional 2026 的 x64 工具、CMake 和 Ninja。首次配置应用时，CMake 获取并校验 [libwebp 1.6.0](https://github.com/webmproject/libwebp/tree/v1.6.0) 源码。构建工具负责编码，EXE 静态链接解码器并内嵌许可文本。项目已有静态 Qt 前缀时跳过第一行。第一次构建静态库时，脚本下载 Qt 官方 qtbase 源码并核对 SHA-256。
 
 ```powershell
 pwsh -NoProfile -File .\tools\build-qt-static.ps1
@@ -126,6 +134,7 @@ pwsh -NoProfile -File .\tools\check-portable.ps1
 |---|---|
 | [main.cpp](../src/main.cpp) · [model.cpp](../src/model.cpp) | 单实例、票据状态及存档 |
 | [hotkey.cpp](../src/hotkey.cpp) · [localcommands.cpp](../src/localcommands.cpp) · [receipt_mcp.py](../tools/receipt_mcp.py) | 全局快捷键、本机通信和备忘录 |
+| [flyout.cpp](../src/flyout.cpp) · [dialogs.cpp](../src/dialogs.cpp) | 菜单、删除确认和错误窗口 |
 | [naiwa.cpp](../src/naiwa.cpp) | 奶龙机身和动作帧绘制 |
 | [skin.cpp](../src/skin.cpp) · [ui.cpp](../src/ui.cpp) | 外壳缓存、材质、滑块、图标及翻译 |
 | [devices.cpp](../src/devices.cpp) · [radio.cpp](../src/radio.cpp) · [typewriter.cpp](../src/typewriter.cpp) | 第二排四款机身与按键的绘制 |

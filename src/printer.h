@@ -6,7 +6,7 @@
 #include <QPointer>
 #include <QTimer>
 #include <QVariantAnimation>
-#include <QMenu>
+#include "flyout.h"
 #include <QSystemTrayIcon>
 
 class ReceiptEntry;
@@ -42,7 +42,7 @@ class Printer : public QWidget {
     QHash<QString, Key *> keys;
     QHash<QString, QPointer<QWidget>> panels;
     QSystemTrayIcon tray;
-    QMenu menu;
+    Flyout menu{this};
     QTimer saveTimer, dockTimer, pulse;
     QAnimationDriver driver;
     enum Motion { Idle, Feed, Sweep, Drop, Return, RetractEdit, RetractVoid };

@@ -1,4 +1,5 @@
 #include "printer.h"
+#include "dialogs.h"
 #include "ui.h"
 #include "skinart.h"
 #include "choice.h"
@@ -9,7 +10,6 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QLayout>
-#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QScrollArea>
@@ -23,36 +23,41 @@
 namespace {
 class Toggle : public QCheckBox {
   public:
-    Toggle(QColor accent) : accent(accent) {
-        setFixedSize(38, 24);
+    Toggle(QColor accent, QColor ink) : accent(accent), ink(ink) {
+        setFixedSize(44, 26);
         setCursor(Qt::PointingHandCursor);
     }
     bool hitButton(const QPoint &pos) const override { return rect().contains(pos); }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        auto track = isChecked() ? accent : QColor("#929694");
-        if (underMouse())
-            track = track.lighter(110);
-        p.setPen(Qt::NoPen);
+        const bool on = isChecked();
+        QColor track = on ? accent : ink;
+        track.setAlpha(on ? (underMouse() ? 222 : 255) : (underMouse() ? 24 : 9));
+        auto line = ink;
+        line.setAlpha(166);
+        p.setPen(on ? QPen(Qt::NoPen) : QPen(line, 1.2));
         p.setBrush(track);
-        p.drawRoundedRect(QRectF(2, 3, 34, 18), 9, 9);
+        p.drawRoundedRect(QRectF(2, 3, 40, 20), 10, 10);
         const bool mixed = checkState() == Qt::PartiallyChecked;
-        p.setBrush(Qt::white);
-        p.drawEllipse(QPointF(mixed ? 19 : isChecked() ? 27 : 11, 12), 7, 7);
+        const qreal r = underMouse() || isDown() ? 7 : 6;
+        const qreal x = mixed ? 22 : on ? 32 : 12;
+        p.setPen(Qt::NoPen);
+        p.setBrush(on ? (accent.lightness() > 150 ? QColor("#242424") : QColor(Qt::white)) : line);
+        p.drawEllipse(QPointF(x, 13), r, r);
         if (mixed) {
-            p.setPen(track);
-            p.drawLine(16, 12, 22, 12);
+            p.setPen(QPen(accent, 1.6));
+            p.drawLine(19, 13, 25, 13);
         }
         if (hasFocus() && testAttribute(Qt::WA_KeyboardFocusChange)) {
             p.setBrush(Qt::NoBrush);
-            p.setPen(QPen(accent, 1, Qt::DotLine));
-            p.drawRoundedRect(QRectF(0.5, 1.5, 37, 21), 10, 10);
+            p.setPen(QPen(ink, 1.2));
+            p.drawRoundedRect(QRectF(.7, 1, 42.6, 24), 12, 12);
         }
     }
 
   private:
-    QColor accent;
+    QColor accent, ink;
 };
 
 class Panel : public QDialog {
@@ -67,7 +72,7 @@ class Panel : public QDialog {
         setAttribute(Qt::WA_TranslucentBackground);
         setAttribute(Qt::WA_DeleteOnClose);
         auto *layout = new QVBoxLayout(this);
-        layout->setContentsMargins(5, 5, 5, 5);
+        layout->setContentsMargins(ChoiceStyle::side, ChoiceStyle::head, ChoiceStyle::side, ChoiceStyle::foot);
         auto *shell = new QFrame(this);
         shell->setObjectName("shell");
         layout->addWidget(shell);
@@ -76,10 +81,9 @@ class Panel : public QDialog {
         auto *titleBar = new QHBoxLayout;
         auto *title = new QLabel;
         title->setObjectName("title");
-        title->setFont(face(15, QFont::DemiBold));
         auto *close = new QToolButton;
         close->setObjectName("close");
-        close->setFixedSize(27, 27);
+        close->setFixedSize(32, 28);
         connect(close, &QToolButton::clicked, this, &QDialog::reject);
         titleBar->addWidget(title);
         titleBar->addStretch();
@@ -91,6 +95,11 @@ class Panel : public QDialog {
         scroll->setWidgetResizable(true);
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         inner->addWidget(scroll);
+        styleScrollMenu(scroll->verticalScrollBar());
+    }
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        ChoiceStyle(property("skin").toInt()).drawPopup(p, rect());
     }
     void mousePressEvent(QMouseEvent *e) override {
         if (e->button() == Qt::LeftButton && e->position().y() < 48 && windowHandle())
@@ -183,16 +192,20 @@ void Printer::populate(QWidget *window) {
     const auto &s = skinAt(skin);
     QString title = label(global ? "设置" : arch ? "收纳夹" : batch ? "批量设置" : "小票设置");
     window->setWindowTitle(title);
-    window->findChild<QLabel *>("title")->setText(title);
+    window->setProperty("skin", skin);
+    auto *heading = window->findChild<QLabel *>("title");
+    heading->setText(title);
+    heading->setFont(face(16, QFont::DemiBold));
     auto close = window->findChild<QToolButton *>("close");
     close->setIcon(symbol("close", s.ink));
     close->setAccessibleName(label("关闭"));
+    close->setToolTip(label("关闭"));
     const QString line = skin == 3 ? "#554f48" : skin == 1 ? "#d9c9af" : "#d2d0cc";
     const QString field = skin == 3 ? "#44403b" : skin == 1 ? "#fffaf1" : "#ffffff";
     const QString accent = skin == 0 ? "#d64c09" : s.accent.name();
     window->setFont(face(13));
     window->setStyleSheet(
-        QString("QFrame#shell {background:%1;border:1px solid %3;border-radius:13px;}"
+        QString("QFrame#shell {background:transparent;border:none;}"
                 "QLabel,QCheckBox,QFrame#body,QScrollArea,QScrollArea>QWidget>QWidget "
                 "{background:transparent;color:%2;}"
                 "QToolButton,QComboBox,QPushButton {background:%4;color:%2;border-radius:6px;border:1px "
@@ -200,6 +213,7 @@ void Printer::populate(QWidget *window) {
                 "QToolButton#close {background:transparent;border:0;padding:3px;}"
                 "QPushButton:hover,QToolButton:hover,QComboBox:hover,QPushButton:focus,QToolButton:focus "
                 "{border:1px solid %5;}"
+                "QPushButton:pressed,QToolButton:pressed{background:%1;}"
                 "QToolButton:checked {border:2px solid %5;padding:3px 6px;}"
                 "QToolButton#close:hover {background:%3;}"
                 "QPushButton:disabled{color:#989793;} QFrame#card{background:%4;border-radius:7px;border:1px "
@@ -239,9 +253,8 @@ void Printer::populate(QWidget *window) {
         list->addLayout(bar);
         push(bar, "一键收纳", [this] { dispatch("collect"); })->setEnabled(!model.desktop().isEmpty());
         push(bar, "一键取出", [this] { dispatch("restoreAll"); })->setEnabled(!entries.isEmpty());
-        auto *del = push(bar, "一键删除", [this, window, title] {
-            if (QMessageBox::question(window, title, label("是否永久删除收纳夹里的所有小票？")) ==
-                QMessageBox::Yes)
+        auto *del = push(bar, "一键删除", [this, window] {
+            if (confirmDelete(window, skin, label("是否永久删除收纳夹里的所有小票？")))
                 dispatch("deleteArchived");
         });
         del->setObjectName("danger");
@@ -266,6 +279,7 @@ void Printer::populate(QWidget *window) {
             auto *text = new QLabel(Model::toText(n["lines"].toArray()));
             text->setTextFormat(Qt::PlainText);
             text->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            styleTextMenu(text, skin);
             text->setWordWrap(true);
             text->setMinimumWidth(0);
             text->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
@@ -274,8 +288,8 @@ void Printer::populate(QWidget *window) {
             box->addLayout(actions);
             actions->addStretch();
             push(actions, "取出", [this, number] { dispatch("restore", {{"id", number}}); });
-            push(actions, "删除", [this, number, window, title] {
-                if (QMessageBox::question(window, title, label("是否永久删除这张小票？")) == QMessageBox::Yes)
+            push(actions, "删除", [this, number, window] {
+                if (confirmDelete(window, skin, label("是否永久删除这张小票？")))
                     dispatch("delete", {{"id", number}, {"archived", true}});
             })->setObjectName("danger");
             list->addWidget(card);
@@ -295,6 +309,7 @@ void Printer::populate(QWidget *window) {
                 btn->setIcon(thumbnail(i));
                 btn->setIconSize({46, 34});
                 btn->setText(label(skinAt(i).name));
+                btn->setAccessibleName(btn->text());
                 btn->setFont(face(11, QFont::Medium));
                 btn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
                 btn->setFixedHeight(58);
@@ -346,7 +361,7 @@ void Printer::populate(QWidget *window) {
             if (values.isEmpty()) {
                 if (originalMixed && !mixed)
                     push(row, "混合", [commit] { commit({}, true); });
-                auto *flag = new Toggle(QColor(accent));
+                auto *flag = new Toggle(QColor(accent), s.ink);
                 flag->setObjectName(key);
                 flag->setAccessibleName(label(name));
                 flag->setCheckState(mixed                      ? Qt::PartiallyChecked
@@ -367,12 +382,13 @@ void Printer::populate(QWidget *window) {
                 auto *combo = new Choice(skin);
                 combo->setObjectName(key);
                 combo->setAccessibleName(label(name));
-                combo->setFixedWidth(global ? 164 : 142);
+                combo->setFixedWidth(global ? 174 : 158);
                 if (mixed || originalMixed)
                     combo->addItem(label("混合"), QString());
                 for (int i = 0; i < values.size(); ++i)
                     combo->addItem(label(names.at(i)), values.at(i));
                 combo->setCurrentIndex(mixed ? 0 : combo->findData(item.value(key).toString()));
+                combo->setToolTip(combo->currentText());
                 if (key == "hotkey") {
                     auto *shortcut = findChild<Hotkey *>();
                     auto *notice = new QLabel;

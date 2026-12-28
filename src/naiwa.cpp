@@ -1,6 +1,8 @@
 #include "skinart.h"
 #include "ui.h"
 #include <QPixmapCache>
+#include <QResource>
+#include <src/webp/decode.h>
 
 void drawNaiwa(QPainter &p, int w, const QColor &body, const QString &serial, int pose) {
     p.save();
@@ -80,14 +82,28 @@ void drawNaiwa(QPainter &p, int w, const QColor &body, const QString &serial, in
     p.restore();
 }
 
-void drawNailongPose(QPainter &p, QRectF bounds, int pose) {
-    // Ten transparent frames per sheet, in source order at 30 fps.
-    const auto path = QString(":/naiwa/frames/%1.png").arg(pose / 10);
+QPixmap nailongStrip(int index) {
+    // The two sheets used for the idle pose and eating animation stay lossless.
+    const auto path = QString(":/naiwa/frames/%1.").arg(index) + (index < 2 ? "png" : "webp");
     QPixmap strip;
-    if (!QPixmapCache::find(path, &strip)) {
-        strip = QPixmap::fromImage(QImage(path));
-        QPixmapCache::insert(path, strip);
+    if (QPixmapCache::find(path, &strip))
+        return strip;
+    QImage image;
+    if (index < 2) {
+        image.load(path);
+    } else {
+        const QResource data(path);
+        image = QImage(1440, 720, QImage::Format_RGBA8888);
+        if (!WebPDecodeRGBAInto(data.data(), data.size(), image.bits(), image.sizeInBytes(), image.bytesPerLine()))
+            return {};
     }
+    strip = QPixmap::fromImage(std::move(image));
+    QPixmapCache::insert(path, strip);
+    return strip;
+}
+
+void drawNailongPose(QPainter &p, QRectF bounds, int pose) {
+    const auto strip = nailongStrip(pose / 10);
     const int fw = strip.width() / 5, fh = strip.height() / 2;
     const QRectF source((pose % 5) * fw, (pose % 10 / 5) * fh, fw, fh);
     p.drawPixmap(bounds, strip, source);

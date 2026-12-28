@@ -349,7 +349,7 @@ bool Model::save(const QString &path, QString *error) const {
     const auto dir = QFileInfo(path).absoluteDir();
     if (!dir.mkpath(".")) {
         if (error)
-            *error = "无法创建目录 " + dir.absolutePath();
+            *error = "无法创建存档目录";
         return false;
     }
     QSaveFile file(path);

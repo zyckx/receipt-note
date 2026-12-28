@@ -1,6 +1,8 @@
 #include "skinart.h"
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
+#include <webp/encode.h>
 #include <QImage>
 #include <QPainter>
 #include <QPainterPath>
@@ -211,8 +213,8 @@ bool bakePaper(const QImage &img, int skin) {
             dst[u] = qRgb(channel(16), channel(8), channel(0));
         }
     }
-    return sheet.save(QString("skins/paper%1.png").arg(skin)) &&
-           title.save(QString("skins/title%1.png").arg(skin));
+    return sheet.save(QString("skins/paper%1.png").arg(skin), "PNG", 0) &&
+           title.save(QString("skins/title%1.png").arg(skin), "PNG", 0);
 }
 
 bool bake(const QDir &source, int skin) {
@@ -252,12 +254,25 @@ bool bake(const QDir &source, int skin) {
     p.setClipPath(silhouette(skin));
     p.drawImage(0, 0, img);
     p.end();
-    return body.save(QString("skins/body%1.png").arg(skin)) &&
-           keys.save(QString("skins/keys%1.png").arg(skin));
+    return body.save(QString("skins/body%1.png").arg(skin), "PNG", 0) &&
+           keys.save(QString("skins/keys%1.png").arg(skin), "PNG", 0);
 }
 } // namespace
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
+    if (argc == 3) {
+        const auto image = QImage(app.arguments().at(1)).convertToFormat(QImage::Format_RGBA8888);
+        if (image.size() != QSize(1440, 720))
+            return 1;
+        uint8_t *encoded = nullptr;
+        const auto size = WebPEncodeRGBA(image.constBits(), image.width(), image.height(), image.bytesPerLine(),
+                                         85.f, &encoded);
+        QFile out(app.arguments().at(2));
+        const bool ok = size && out.open(QIODevice::WriteOnly) &&
+                        out.write(reinterpret_cast<const char *>(encoded), size) == qint64(size) && out.flush();
+        WebPFree(encoded);
+        return ok ? 0 : 1;
+    }
     QDir source(app.arguments().at(1));
     QDir().mkpath("skins");
     for (int i = 0; i < 4; ++i)

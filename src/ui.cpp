@@ -21,11 +21,11 @@ QString label(const QString &zh) {
         {"海盐电台", {"海鹽電台", "Radio", "ラジオ"}},
         {"像素掌机", {"像素掌機", "Handheld", "ゲーム機"}},
         {"户外机能", {"戶外機能", "Field kit", "アウトドア"}},
-        {"奶龙", {"奶龍", "Nailoong", "ナイロン"}},
+        {"奶龙", {"奶龍", "Nailoong", "奶龍"}},
         {"打字机", {"打字機", "Typewriter", "タイプライター"}},
         {"关闭", {"關閉", "Close", "閉じる"}},
         {"语言", {"語言", "Language", "言語"}},
-        {"呼出快捷键", {"叫出快捷鍵", "Show shortcut", "呼び出しキー"}},
+        {"呼出快捷键", {"叫出快捷鍵", "Global shortcut", "呼び出しキー"}},
         {"%1 已占用", {"%1 已被使用", "%1 is in use", "%1 は使用中です"}},
         {"机身颜色", {"機身顏色", "Machine color", "本体色"}},
         {"删除动画", {"刪除動畫", "Delete animation", "削除アニメーション"}},
@@ -37,12 +37,12 @@ QString label(const QString &zh) {
         {"揉纸入桶", {"揉紙入桶", "Paper toss", "丸めてゴミ箱へ"}},
         {"纸飞机", {"紙飛機", "Paper plane", "紙飛行機"}},
         {"星尘消散", {"星塵消散", "Stardust", "星くず"}},
-        {"奶龙吃票", {"奶龍吃票", "Nailoong eats", "ナイロンぱくり"}},
+        {"奶龙吃票", {"奶龍吃票", "Hungry Nailoong", "奶龍がぱくり"}},
         {"显示日期时间", {"顯示日期時間", "Date and time", "日時を表示"}},
         {"显示条形码", {"顯示條碼", "Barcode", "バーコードを表示"}},
         {"始终置顶", {"總在最上層", "Always on top", "常に最前面"}},
         {"声音", {"音效", "Sounds", "効果音"}},
-        {"打印与切纸", {"列印與切紙", "Print & cut", "印刷とカット"}},
+        {"打印与切纸", {"列印與切紙", "Print and cut", "印刷とカット"}},
         {"试听", {"試聽", "Play", "試聴"}},
         {"跟随皮肤", {"跟隨外觀", "Auto", "自動"}},
         {"热敏走纸", {"熱感走紙", "Thermal", "感熱紙"}},
@@ -175,7 +175,29 @@ QString label(const QString &zh) {
         {"编辑", {"編輯", "Edit", "編集"}},
         {"切纸", {"切紙", "Cut", "カット"}},
         {"作废", {"作廢", "Void", "取消"}},
-        {"取消", {"取消", "Cancel", "戻る"}},
+        {"取消", {"取消", "Cancel", "キャンセル"}},
+        {"撤销", {"復原", "Undo", "元に戻す"}},
+        {"重做", {"重做", "Redo", "やり直す"}},
+        {"剪切", {"剪下", "Cut", "切り取り"}},
+        {"复制", {"複製", "Copy", "コピー"}},
+        {"粘贴", {"貼上", "Paste", "貼り付け"}},
+        {"全选", {"全選", "Select all", "すべて選択"}},
+        {"滚动到此处", {"捲動至此", "Scroll here", "ここにスクロール"}},
+        {"顶部", {"頂端", "Top", "先頭へ"}},
+        {"底部", {"底端", "Bottom", "末尾へ"}},
+        {"上一页", {"上一頁", "Page up", "前のページ"}},
+        {"下一页", {"下一頁", "Page down", "次のページ"}},
+        {"向上滚动", {"向上捲動", "Scroll up", "上にスクロール"}},
+        {"向下滚动", {"向下捲動", "Scroll down", "下にスクロール"}},
+        {"无法创建存档目录", {"無法建立存檔目錄", "Could not create the data folder", "保存先フォルダーを作成できません"}},
+        {"无法锁定存档", {"無法鎖定存檔", "Could not lock the data file", "データファイルをロックできません"}},
+        {"无法启动本机服务", {"無法啟動本機服務", "Could not start the local service", "ローカルサービスを開始できません"}},
+        {"无法打开小票存档", {"無法開啟小票存檔", "Could not open the receipt file", "メモデータを開けません"}},
+        {"无法保存小票", {"無法儲存小票", "Could not save receipts", "メモを保存できません"}},
+        {"无法识别这份小票存档。", {"無法辨識這份小票存檔。", "Unrecognized receipt file.", "認識できないメモデータです。"}},
+        {"小票编号或正文损坏。", {"小票編號或內容損壞。", "Invalid receipt number or text.", "メモ番号または本文が破損しています。"}},
+        {"打印机里的小票正文损坏。", {"印表機中的小票內容損壞。", "Invalid text in the pending receipt.", "印刷中のメモの本文が破損しています。"}},
+        {"备忘录内容不能为空", {"備忘錄內容不能為空", "Enter a memo", "メモを入力してください"}},
         {"列表格式", {"列表格式", "List style", "リスト形式"}},
         {"方框", {"方框", "Checkbox", "チェック欄"}},
         {"圆圈", {"圓圈", "Circle", "丸印"}},
@@ -189,7 +211,7 @@ QString label(const QString &zh) {
          {"點擊或向右滑動切紙", "Click or slide right to cut", "クリックまたは右にスライド"}},
         {"收起主机", {"收起主機", "Collapse", "折りたたむ"}},
         {"展开主机", {"展開主機", "Expand", "開く"}},
-        {"关闭打印机", {"關閉印表機", "Hide printer", "本体を隠す"}},
+        {"隐藏打印机", {"隱藏印表機", "Hide printer", "本体を隠す"}},
         {"显示打印机", {"顯示印表機", "Show printer", "本体を表示"}},
         {"退出", {"結束", "Quit", "終了"}},
         {"收纳夹", {"收納夾", "Archive", "アーカイブ"}},
@@ -228,7 +250,8 @@ QString label(const QString &zh) {
 }
 
 QFont face(int px, QFont::Weight weight, const QString &family) {
-    QFont font(family);
+    static const QStringList families{"Microsoft YaHei UI", "Microsoft JhengHei UI", "Segoe UI", "Yu Gothic UI"};
+    QFont font(family.isEmpty() ? families.at(language) : family);
     font.setPixelSize(px);
     font.setWeight(weight);
     return font;
@@ -246,7 +269,32 @@ QIcon symbol(const QString &name, QColor color) {
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(QPen(color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     auto path = [&](std::initializer_list<QPointF> pts) { p.drawPolyline(QPolygonF(pts)); };
-    if (name == "settings") {
+    if (name == "undo" || name == "redo") {
+        if (name == "redo") {
+            p.translate(24, 0);
+            p.scale(-1, 1);
+        }
+        path({{9, 4}, {3, 10}, {9, 16}});
+        QPainterPath arrow(QPointF(4, 10));
+        arrow.lineTo(14, 10);
+        arrow.cubicTo(20, 10, 21, 14, 21, 19);
+        p.drawPath(arrow);
+    } else if (name == "copy") {
+        p.drawRoundedRect(QRectF(8, 3, 12, 14), 2, 2);
+        path({{5, 7}, {4, 7}, {4, 21}, {16, 21}, {16, 20}});
+    } else if (name == "paste") {
+        path({{8, 5}, {5, 5}, {5, 21}, {19, 21}, {19, 5}, {16, 5}});
+        p.drawRoundedRect(QRectF(8, 2, 8, 5), 1.5, 1.5);
+        p.drawLine(9, 12, 15, 12);
+        p.drawLine(9, 16, 13, 16);
+    } else if (name == "select-all") {
+        for (int i = 0; i < 4; ++i) {
+            path({{3, 8}, {3, 3}, {8, 3}});
+            p.translate(24, 0);
+            p.rotate(90);
+        }
+        p.drawRect(QRectF(8, 8, 8, 8));
+    } else if (name == "settings") {
         p.translate(12, 12);
         QPolygonF gear;
         for (int i = 0; i < 8; ++i) {
@@ -262,6 +310,10 @@ QIcon symbol(const QString &name, QColor color) {
             p.drawLine(8, y, 21, y);
             p.drawEllipse(QPointF(3.5, y), .85, .85);
         }
+    } else if (name == "archive-all") {
+        path({{3, 13}, {3, 21}, {21, 21}, {21, 13}});
+        path({{7, 9}, {12, 14}, {17, 9}});
+        p.drawLine(12, 3, 12, 14);
     } else if (name == "collect" || name == "archive") {
         path({{2, 10},
               {5, 4},

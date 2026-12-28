@@ -1,18 +1,24 @@
+#include "dialogs.h"
 #include "printer.h"
 #include "skinart.h"
 #include "themes.h"
+#include "ui.h"
 
 #include <QAbstractButton>
 #include <QAbstractItemView>
+#include <QAction>
 #include <QApplication>
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QJsonDocument>
+#include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QScreen>
 #include <QSignalSpy>
 #include <QScrollArea>
@@ -54,6 +60,134 @@ static bool click(QWidget *owner, const QString &name) {
         return false;
     QTest::mouseClick(target, Qt::LeftButton);
     return true;
+}
+
+static int checkLocales(Model &model, const QString &file, const QDir &screens) {
+    CHECK(model.apply("memo", {{"text", "Archive sample"}}));
+    CHECK(model.apply("archive", {{"id", 1}}));
+    Printer printer(model, file);
+    printer.openPrinter();
+    auto *entry = printer.findChild<QPlainTextEdit *>("entry");
+    auto *tray = printer.findChild<QMenu *>("trayMenu");
+    CHECK(entry && tray);
+    const auto caption = [](QAction *a) { return a->text().section('\t', 0, 0).remove('&'); };
+    const auto action = [](QMenu *menu, const QString &id) -> QAction * {
+        for (auto *a : menu->actions())
+            if (a->objectName() == id)
+                return a;
+        return nullptr;
+    };
+    // Inspect the real menu while exec() is running. Never trigger clipboard actions.
+    auto context = [&](QWidget *target, bool select, auto inspect) {
+        target->window()->activateWindow();
+        CHECK(QTest::qWaitForWindowActive(target->window()));
+        int result = 1;
+        QObject scope;
+        QTimer::singleShot(170, &scope, [&] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            if (!menu)
+                return;
+            result = inspect(menu);
+            if (select && !result)
+                menu->setActiveAction(action(menu, "select-all"));
+            QTest::keyClick(menu, select && !result ? Qt::Key_Return : Qt::Key_Escape);
+        });
+        const QPoint point(6, 8);
+        QContextMenuEvent event(QContextMenuEvent::Mouse, point, target->mapToGlobal(point));
+        QApplication::sendEvent(target, &event);
+        CHECK(!QApplication::activePopupWidget());
+        return result;
+    };
+    for (const auto &[code, copy] : std::array<std::pair<QString, QString>, 4>{
+             {{"zh-CN", "复制"}, {"zh-TW", "複製"}, {"en", "Copy"}, {"ja", "コピー"}}}) {
+        printer.dispatch("setting", {{"key", "language"}, {"value", code}});
+        CHECK(model.settings()["language"] == code && label("复制") == copy);
+        auto save = [&](QWidget *w, const QString &name) {
+            return w->grab().save(screens.filePath(name + "-" + code + ".png"));
+        };
+        CHECK(!tray->actions().isEmpty() && caption(tray->actions().first()) == label("显示打印机"));
+        CHECK(caption(tray->actions().last()) == label("退出"));
+        printer.activateWindow();
+        CHECK(QTest::qWaitForWindowActive(&printer));
+        tray->popup(printer.mapToGlobal(QPoint(18, 18)));
+        QTest::qWait(170);
+        CHECK(tray->isVisible() && save(tray, "tray"));
+        QTest::keyClick(tray, Qt::Key_Escape);
+        WAIT(!QApplication::activePopupWidget());
+        entry->setFocus();
+        entry->setPlainText("Receipt");
+        entry->moveCursor(QTextCursor::End);
+        entry->insertPlainText(" Note");
+        auto inspect = [&](QMenu *menu) {
+            const bool selected = entry->textCursor().hasSelection();
+            auto verify = [&](QString id, QString name, bool enabled) {
+                auto *a = action(menu, id);
+                return a && caption(a) == label(name) && a->isEnabled() == enabled;
+            };
+            CHECK(verify("edit-copy", "复制", selected) && verify("select-all", "全选", true));
+            if (entry->isReadOnly()) {
+                for (const auto id : {"edit-cut", "edit-delete", "edit-paste", "edit-undo", "edit-redo"}) {
+                    auto *a = action(menu, id);
+                    CHECK(!a || !a->isEnabled());
+                }
+                CHECK(save(menu, "readonly"));
+            } else {
+                CHECK(verify("edit-undo", "撤销", true) && verify("edit-redo", "重做", false));
+                CHECK(verify("edit-cut", "剪切", selected) && verify("edit-delete", "删除", selected));
+                CHECK(verify("edit-paste", "粘贴", entry->canPaste()));
+                if (selected)
+                    CHECK(save(menu, "editor"));
+            }
+            return 0;
+        };
+        CHECK(context(entry->viewport(), true, inspect) == 0);
+        CHECK(entry->textCursor().selectedText() == "Receipt Note");
+        CHECK(context(entry->viewport(), false, inspect) == 0 && entry->toPlainText() == "Receipt Note");
+        printer.panel("settings");
+        auto *settings = visibleWindow("settings-panel");
+        CHECK(settings && settings->windowTitle() == label("设置"));
+        QTest::qWait(70);
+        CHECK(save(settings, "settings"));
+        settings->close();
+        printer.panel("archive");
+        auto *archive = visibleWindow("archive-panel");
+        CHECK(archive && archive->windowTitle() == label("收纳夹"));
+        QLabel *text = nullptr;
+        for (auto *line : archive->findChildren<QLabel *>())
+            if (line->text() == "Archive sample")
+                text = line;
+        CHECK(text);
+        text->setSelection(0, 7);
+        CHECK(context(text, false, [&](QMenu *menu) {
+            auto *copyAction = action(menu, "edit-copy");
+            auto *all = action(menu, "select-all");
+            CHECK(copyAction && caption(copyAction) == copy && copyAction->isEnabled());
+            CHECK(all && caption(all) == label("全选") && save(menu, "archive-menu"));
+            return 0;
+        }) == 0);
+        const auto question = label("是否永久删除这张小票？");
+        bool checked = false;
+        QTimer::singleShot(120, archive, [&] {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (!box)
+                return;
+            auto *yes = box->button(QMessageBox::Yes), *no = box->button(QMessageBox::No);
+            checked = yes && no && box->text() == question && yes->text() == label("删除") &&
+                      no->text() == label("取消") && box->defaultButton() == no &&
+                      box->escapeButton() == no && save(box, "confirm");
+            QTest::keyClick(box, Qt::Key_Escape);
+        });
+        CHECK(!confirmDelete(archive, model.settings()["skin"].toInt(), question) && checked);
+        CHECK(model.note(1)["archived"].toBool());
+        archive->close();
+        if (code == "ja") {
+            CHECK(click(&printer, "print") && entry->isReadOnly());
+            entry->selectAll();
+            CHECK(context(entry->viewport(), false, inspect) == 0);
+        }
+    }
+    std::puts("Qt locale checks passed.");
+    return 0;
 }
 
 static int checkChoices(Model &model, const QString &file) {
@@ -825,8 +959,10 @@ static int checkSkinActions(Model model, const QString &file, const QString &sam
         const QRect actor(printer.width() - 123, 10, 121, 209);
         const auto still = printer.grab(actor).toImage();
         if (skin == Naiwa) {
-            for (int i = 0; i < 30; ++i)
-                CHECK(QImage(QString(":/naiwa/frames/%1.png").arg(i)).hasAlphaChannel());
+            for (int i = 0; i < 30; ++i) {
+                const auto strip = nailongStrip(i);
+                CHECK(strip.size() == QSize(1440, 720) && strip.hasAlphaChannel());
+            }
             auto *belly = button(&printer, "laughAgain");
             CHECK(belly && !belly->geometry().intersects(entry->geometry()));
             CHECK(click(&printer, "laughAgain") && laugh->duration() == laughAgainMs);
@@ -920,8 +1056,9 @@ int main(int argc, char **argv) {
     Model model;
     CHECK(model.load(file) && model.settings().value("skin").toInt(-1) == 0);
     CHECK(model.apply("setting", {{"key", "sound"}, {"value", false}}));
-    if (app.arguments().contains("--choices")) {
-        const int result = checkChoices(model, file);
+    const bool locales = app.arguments().contains("--locales");
+    if (locales || app.arguments().contains("--choices")) {
+        const int result = locales ? checkLocales(model, file, screens) : checkChoices(model, file);
         stopCues();
         return result;
     }

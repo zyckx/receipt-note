@@ -1,4 +1,5 @@
 #include "choice.h"
+#include "flyout.h"
 #include "paper.h"
 #include "skinart.h"
 #include "themes.h"
@@ -115,7 +116,7 @@ struct Choice::Rows final : QStyledItemDelegate {
         p->setPen(Qt::NoPen);
         if (pointed || checked) {
             auto tint = pointed && !checked ? box->look.s.ink : box->look.accent;
-            tint.setAlpha(pointed && !checked ? 20 : box->look.dark ? 46 : 27);
+            tint.setAlpha(pointed && !checked ? 18 : box->look.dark ? 42 : 20);
             p->setBrush(tint);
             const qreal inset = box->groups ? 2.5 : 0.;
             if (box->groups && checked)
@@ -147,8 +148,10 @@ Choice::Choice(int skin) : skin(skin), look(skin) {
     list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     setView(list);
+    styleScrollMenu(list->verticalScrollBar());
     setItemDelegate(new Rows(this));
     popup = list->window();
+    popup->setProperty("skin", skin);
     popup->setWindowFlags(Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
     popup->setAttribute(Qt::WA_TranslucentBackground);
     popup->setStyleSheet(
@@ -297,17 +300,10 @@ void Choice::paintEvent(QPaintEvent *) {
     p.setPen(Qt::NoPen);
     p.setBrush(QColor(46, 31, 8, 36));
     p.drawRoundedRect(cap.translated(0, 1), look.radius, look.radius);
-    QLinearGradient light(0, 0, 0, height());
-    light.setColorAt(0, look.dark ? QColor("#4b4743") : look.base);
-    light.setColorAt(1, look.bottom);
-    p.setBrush(light);
+    p.setBrush(look.dark ? QColor("#4c4845") : QColor("#ffffff"));
     p.setPen(QPen(hot ? look.accent : look.line, expanded ? 1.5 : 1.0));
     p.drawRoundedRect(cap, look.radius, look.radius);
     p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(QColor(255, 255, 255, look.dark ? 23 : 165), 1));
-    p.drawRoundedRect(cap.adjusted(1, 1, -1, -1), look.radius - 1, look.radius - 1);
-    p.setPen(QPen(look.dark ? QColor("#655d52") : look.line.lighter(107), 1));
-    p.drawLine(QPointF(width() - 27.5, y - 7), QPointF(width() - 27.5, y + 7));
     drawValue(p, cap.adjusted(9, 0, -31, 0), currentIndex());
     p.translate(width() - 14., y + .5);
     p.rotate(turn.currentValue().toReal() * 180.);
@@ -402,7 +398,10 @@ void Choice::drawValue(QPainter &p, QRectF box, int row) const {
     p.restore();
     if (hasIcon)
         box.setLeft(box.left() + 25);
-    p.setFont(face(13));
+    auto font = face(13);
+    while (font.pixelSize() > 11 && QFontMetrics(font).horizontalAdvance(text) > box.width())
+        font.setPixelSize(font.pixelSize() - 1);
+    p.setFont(font);
     p.setPen(look.s.ink);
     p.drawText(box, Qt::AlignVCenter | Qt::AlignLeft,
                p.fontMetrics().elidedText(text, Qt::ElideRight, qFloor(box.width())));

@@ -156,7 +156,7 @@ void drawKey(QPainter &p, QRectF r, int skin, int slot, const QString &icon, con
     const bool action = slot == 4;
     const bool split = action && r.width() < a.cap(4, 334).width() * .75;
     const bool original =
-        icon == legends[slot] && !split && (!action || text.isEmpty() || text == "PRINT" || text == "打印");
+        icon == legends[slot] && !split && (!action || text.isEmpty() || (skin != 0 && text == "打印"));
     const bool flat = (skin == 2 && slot < 4) || (slot >= 5 && skin != 1 && !(skin == 3 && slot == 6));
     const bool pill = skin == 1 || (skin == 2 && action);
     const qreal radius = pill ? r.height() * .5 : flat ? 4. : a.capRadius * a.scale();
@@ -182,7 +182,7 @@ void drawKey(QPainter &p, QRectF r, int skin, int slot, const QString &icon, con
         p.setClipPath(clip, Qt::IntersectClip);
     }
     if (split) {
-        const bool cancel = icon.isEmpty();
+        const bool cancel = icon.isEmpty() || icon == "close";
         const qreal edge = qMin(r.width() * .48, r.height() * .48);
         const qreal border = edge / a.scale();
         if (cancel) {
@@ -211,7 +211,7 @@ void drawKey(QPainter &p, QRectF r, int skin, int slot, const QString &icon, con
         p.drawPixmap(r.topLeft(), stamp);
     }
     if (!original) {
-        const QColor ink = action && !icon.isEmpty() ? s.accentText : s.ink;
+        const QColor ink = action && !icon.isEmpty() && icon != "close" ? s.accentText : s.ink;
         QFont f = face(action && !split ? 12 : 10, QFont::DemiBold);
         int side = skin == 1 && action ? 18 : 17;
         int tw = QFontMetrics(f).horizontalAdvance(text);

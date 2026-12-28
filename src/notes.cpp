@@ -1,4 +1,6 @@
 #include "paper.h"
+#include "choice.h"
+#include "dialogs.h"
 #include "disposal.h"
 #include "model.h"
 #include "sound.h"
@@ -8,7 +10,6 @@
 #include <QDateTime>
 #include <QFrame>
 #include <QGraphicsOpacityEffect>
-#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainterPath>
 #include <QPropertyAnimation>
@@ -383,17 +384,23 @@ void NoteWindow::buildTools() {
 }
 
 void NoteWindow::refreshTools() {
-    const auto &palette = skinAt(skin);
-    setStyleSheet(QStringLiteral("QFrame#noteTools, QToolButton#returnStack{ background:%1; border:1px solid "
-                                 "%2; border-radius:5px }"
-                                 "QToolButton{border:0; border-radius:3px;background:transparent}"
-                                 "QToolButton:hover, QToolButton:focus{background:rgba(128,128,128,68)}")
-                      .arg(palette.panel.name(), palette.bottom.name()));
+    const ChoiceStyle look(skin);
+    const QColor danger(look.dark ? "#ffada1" : "#b62632");
+    setStyleSheet(QStringLiteral(
+                      "QFrame#noteTools,QToolButton#returnStack{background:%1;border:1px solid %2;border-radius:9px;}"
+                      "QToolButton{border:1px solid transparent;border-radius:6px;background:transparent;}"
+                      "QToolButton:hover,QToolButton#returnStack:hover{background:%3;}"
+                      "QToolButton[glyph=trash]:hover{background:%4;}"
+                      "QToolButton:pressed,QToolButton#returnStack:pressed{background:%2;}"
+                      "QToolButton:focus,QToolButton#returnStack:focus{border:2px solid %5;}")
+                      .arg(look.base.name(), look.line.name(), look.dark ? "#58534e" : "rgba(60,52,40,24)",
+                           look.dark ? "#713f40" : "#ffe2e0", look.accent.name()));
     for (auto *button : findChildren<QToolButton *>()) {
         const auto name = label(button->property("label").toString());
         button->setToolTip(name);
         button->setAccessibleName(name);
-        button->setIcon(symbol(button->property("glyph").toString(), palette.ink));
+        const auto icon = button->property("glyph").toString();
+        button->setIcon(symbol(icon, icon == "trash" ? danger : look.s.ink));
     }
 }
 
@@ -411,9 +418,7 @@ void NoteWindow::toolAction(const QString &key) {
         }
         emit owner->action("startEdit", {{"id", id}});
     } else if (key == "trash" || key == "deleteStack") {
-        if (role == Stack &&
-            QMessageBox::question(this, "Receipt Note", label("是否永久删除叠放中的小票？"),
-                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+        if (role == Stack && !confirmDelete(this, skin, label("是否永久删除叠放中的小票？")))
             return;
         animate(Discard);
     } else {

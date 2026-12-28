@@ -1,5 +1,5 @@
 #include "printer.h"
-#include "choice.h"
+#include "dialogs.h"
 #include "ui.h"
 #include "skinart.h"
 #include <QAbstractButton>
@@ -7,7 +7,7 @@
 #include <QCloseEvent>
 #include <QGraphicsDropShadowEffect>
 #include <QKeyEvent>
-#include <QMessageBox>
+#include <QContextMenuEvent>
 #include <QPlainTextEdit>
 #include <QScreen>
 #include <QShortcut>
@@ -98,6 +98,10 @@ class ReceiptEntry final : public QPlainTextEdit {
 
   public:
     explicit ReceiptEntry(QWidget *parent) : QPlainTextEdit(parent), marks(new Marks(document())) {}
+    void contextMenuEvent(QContextMenuEvent *event) override {
+        Flyout menu(this, marks->skin);
+        menu.editMenu(createStandardContextMenu(event->pos()), event->globalPos());
+    }
     void setDisplay(int skin, const QString &language) {
         if (marks->skin == skin && displayLanguage == language)
             return;
@@ -147,49 +151,6 @@ class ReceiptEntry final : public QPlainTextEdit {
     }
 };
 namespace {
-class FormatMenu final : public QMenu {
-    const ChoiceStyle theme;
-
-  public:
-    FormatMenu(QWidget *parent, int skin) : QMenu(parent), theme(skin) {
-        setWindowFlags(Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
-        setAttribute(Qt::WA_TranslucentBackground);
-        setFont(face(13));
-        setContentsMargins(ChoiceStyle::margins());
-        setMinimumWidth(180);
-        setStyleSheet("QMenu{background:transparent;border:none;padding:0;}"
-                      "QMenu::item{min-height:31px;padding:0 12px 0 31px;}");
-    }
-    void openAt(QWidget *button) {
-        PopupMotion motion;
-        motion.open(this, button, sizeHint());
-        exec(pos());
-    }
-
-  private:
-    void paintEvent(QPaintEvent *) override {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        theme.drawPopup(p, rect());
-        for (auto *action : actions()) {
-            const QRectF row = actionGeometry(action);
-            const bool active = action == activeAction();
-            if (active) {
-                QColor tint = theme.accent;
-                tint.setAlpha(theme.dark ? 46 : 27);
-                p.setPen(Qt::NoPen);
-                p.setBrush(tint);
-                p.drawRoundedRect(row.adjusted(0, .75, 0, -.75), theme.radius - 1, theme.radius - 1);
-            }
-            p.setPen(active ? theme.accent : theme.s.ink);
-            p.drawText(QRectF(row.x() + 6, row.y(), 18, row.height()), Qt::AlignCenter,
-                       action->data().toString());
-            p.setPen(theme.s.ink);
-            p.drawText(row.adjusted(31, 0, -8, 0), Qt::AlignVCenter | Qt::AlignLeft, action->text());
-        }
-    }
-};
-
 double ease(double t, double x1, double y1, double x2, double y2) {
     QEasingCurve curve(QEasingCurve::BezierSpline);
     curve.addCubicBezierSegment({x1, y1}, {x2, y2}, {1, 1});
@@ -207,6 +168,7 @@ Printer::Printer(Model &state, QString file)
     setObjectName("printer");
     setAttribute(Qt::WA_TranslucentBackground);
     setLanguage(model.settings().value("language").toString());
+    menu.setObjectName("trayMenu");
     entry->setObjectName("entry");
     entry->setFrameStyle(QFrame::NoFrame);
     entry->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -322,6 +284,7 @@ Printer::Printer(Model &state, QString file)
              : QPoint(saved["x"].toInt(), saved["y"].toInt()));
     layoutMachine();
     place();
+    updateMenu();
     notes.setPrinter(this);
     notes.sync();
     auto adjustScreen = [this] {
@@ -375,25 +338,27 @@ void Printer::installTray() {
         if (why == QSystemTrayIcon::Trigger || why == QSystemTrayIcon::DoubleClick)
             openPrinter();
     });
-    updateMenu();
     tray.show();
 }
 void Printer::updateMenu() {
     menu.clear();
-    menu.addAction(label("显示打印机"), this, &Printer::openPrinter);
-    menu.addAction(label("设置"), this, [this] { panel("settings"); });
-    menu.addAction(label("收纳夹"), this, [this] { panel("archive"); });
-    menu.addAction(label("一键收纳"), this, [this] { dispatch("collect"); });
+    menu.setFont(face(13));
+    menu.skin = model.settings().value("skin").toInt();
+    auto icon = [this](const QString &name) { return symbol(name, skinAt(menu.skin).ink); };
+    menu.addAction(icon("print"), label("显示打印机"), this, &Printer::openPrinter);
+    menu.addAction(icon("settings"), label("设置"), this, [this] { panel("settings"); });
+    menu.addAction(icon("archive"), label("收纳夹"), this, [this] { panel("archive"); });
+    menu.addAction(icon("archive-all"), label("一键收纳"), this, [this] { dispatch("collect"); });
     menu.addSeparator();
-    menu.addAction(label("关闭打印机"), this, [this] { close(); });
+    menu.addAction(icon("minus"), label("隐藏打印机"), this, [this] { close(); });
     // Closing an individual note archives it. Exit the loop without sending close events to notes.
-    menu.addAction(label("退出"), qApp, [] { QCoreApplication::exit(0); });
+    menu.addAction(icon("power"), label("退出"), qApp, [] { QCoreApplication::exit(0); });
 }
 void Printer::save() {
     saveTimer.stop();
     QString why;
     if (!model.save(path, &why))
-        QMessageBox::critical(this, "Receipt Note", path + "\n" + why);
+        showError(this, skin, label("无法保存小票") + "\n" + path + "\n" + label(why));
 }
 void Printer::openPrinter() {
     show();
@@ -414,10 +379,10 @@ QJsonObject Printer::createMemo(const QString &text) {
     const int id = updated.state.value("next").toInt();
     const auto at = point(pos() + Notes::looseOffset(id));
     if (!updated.apply("memo", {{"text", text}, {"pos", at}}))
-        return {{"ok", false}, {"error", "备忘录内容不能为空"}};
+        return {{"ok", false}, {"error", label("备忘录内容不能为空")}};
     QString why;
     if (!updated.save(path, &why))
-        return {{"ok", false}, {"error", why}};
+        return {{"ok", false}, {"error", label(why) + "\n" + path}};
     model = std::move(updated);
     notes.sync();
     if (motion != Sweep && motion != Drop)
@@ -457,6 +422,7 @@ void Printer::dispatch(QString type, QJsonObject args) {
         if (args["key"] == "sound" && !args["value"].toBool())
             stopCues();
         if (args["key"] == "skin") {
+            updateMenu();
             laugh.stop();
             stopSoundPreview();
         }
@@ -509,7 +475,7 @@ void Printer::print() {
 }
 void Printer::showList() {
     const QTextCursor cursor = entry->textCursor();
-    FormatMenu list(this, skin);
+    Flyout list(this, skin);
     const QStringList formats = {"square", "circle", "bullet", "dash", "star", "diamond", "number", "none"};
     const QStringList names = {"方框", "圆圈", "圆点", "横线", "星形", "菱形", "数字列表", "清除格式"};
     const QStringList marks = {"□", "○", "•", "—", "★", "◆", "1.", "×"};
@@ -609,7 +575,7 @@ void Printer::layoutMachine() {
             const int my = slot >= 5 ? 4 : 2;
             button(name, hint, face.toAlignedRect().adjusted(-mx, -my, mx, my), icon, text, slot, face);
         };
-        cap(6, "power", "关闭打印机", "power");
+        cap(6, "power", "隐藏打印机", "power");
         cap(5, "minus", "收起主机", "minus");
         cap(0, "settings", "设置", "settings");
         if (skin == Naiwa)
@@ -630,11 +596,12 @@ void Printer::layoutMachine() {
                 auto r = a.cap(4, w);
                 const auto mid = r.center().x();
                 r.setRight(mid - 1);
-                cap(4, "void", "取消", {}, label("取消"), r);
+                const bool tight = QFontMetrics(face(10, QFont::DemiBold)).horizontalAdvance(label("取消")) > r.width() - 4;
+                cap(4, "void", "取消", tight ? "close" : "", tight ? QString() : label("取消"), r);
                 r.moveLeft(mid + 1);
                 cap(4, "print", "打印", "print", {}, r);
             } else {
-                cap(4, "print", "打印", "print", skin == 1 ? QString() : skin == 0 ? "PRINT" : label("打印"));
+                cap(4, "print", "打印", "print", skin == 1 ? QString() : label("打印"));
             }
             keys["print"]->setEnabled(!entry->toPlainText().trimmed().isEmpty());
         }
@@ -643,6 +610,7 @@ void Printer::layoutMachine() {
         button("cutter", "点击或向右滑动切纸", {blade.x() - 21 + qRound(cutX), blade.y() - 15, 42, 30}, {});
         rail->setGeometry(blade.x() - 21, blade.y() - 12, travel + 42, 24);
         rail->setToolTip(keys["cutter"]->toolTip());
+        rail->setAccessibleName(keys["cutter"]->accessibleName());
         keys["cutter"]->setEnabled(hasPaper && (motion == Idle || motion == Return));
         keys["minus"]->setEnabled(!busy);
         keys["power"]->setEnabled(!busy);
