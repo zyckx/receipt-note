@@ -2,7 +2,7 @@
 #include "ui.h"
 #include <QPainterPath>
 
-void drawNaiwa(QPainter &p, int w, const QColor &body, const QString &serial, int laughMs);
+void drawNaiwa(QPainter &p, int w, const QColor &body, const QString &serial, int pose);
 void drawRadio(QPainter &p, int w, const QColor &body, const QString &serial);
 void drawTypewriter(QPainter &p, int w, const QColor &body, const QString &serial);
 
@@ -191,13 +191,13 @@ void field(QPainter &p, int w, const QColor &body, const QString &serial) {
 }
 } // namespace
 
-void drawDevice(QPainter &p, int skin, int w, const QColor &body, const QString &serial, int laughMs) {
+void drawDevice(QPainter &p, int skin, int w, const QColor &body, const QString &serial, int pose) {
     switch (skin) {
     case Radio: drawRadio(p, w, body, serial); break;
     case Handheld: handheld(p, w, body, serial); break;
     case Field: field(p, w, body, serial); break;
     case Typewriter: drawTypewriter(p, w, body, serial); break;
-    case Naiwa: drawNaiwa(p, w, body, serial, laughMs); break;
+    case Naiwa: drawNaiwa(p, w, body, serial, pose); break;
     }
     const auto &blade = art[skin].blade;
     const int x = blade.x() + 2;
@@ -231,8 +231,8 @@ void drawDeviceKey(QPainter &p, QRectF r, int skin, int slot, const QString &ico
         cap = action ? 0x282b2b : 0x434749;
         ink = action ? 0xffcf64 : 0xfffbef;
     } else if (skin == Naiwa) {
-        cap = action ? 0xd8442e : small ? 0x704936 : 0xffedb1;
-        ink = action || small ? 0xfffbe5 : 0x422011;
+        cap = action ? 0x593829 : 0xfff0c9;
+        ink = action ? 0xfff6dc : 0x513021;
     } else {
         cap = action ? 0xf3e0b9 : 0x2f2926;
         ink = action ? 0x352a25 : 0xffefd2;

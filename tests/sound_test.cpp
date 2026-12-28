@@ -72,6 +72,23 @@ int main(int argc, char **argv) {
     constexpr int ms = cueSampleRate / 1000;
     for (int profile = 0; profile < skinCount; ++profile) {
         const auto preview = synthesizeCue("printerPreview", false, profile);
+        if (profile == Naiwa) {
+            const auto print = synthesizeCue("print", false, profile);
+            const auto again = synthesizeCue("laughAgain", false, profile);
+            const auto cut = synthesizeCue("cutter", false, profile);
+            CHECK(print.size() == laughPrintMs * ms && cut.size() == laughCutMs * ms);
+            CHECK(again.size() == laughAgainMs * ms);
+            CHECK(preview == print + cut);
+            CHECK(synthesizeCue("tear", true, profile).isEmpty());
+            for (const QString name : {"print", "laughAgain", "cutter", "printerPreview"}) {
+                const auto pcm = synthesizeCue(name, false, profile);
+                CHECK(synthesizeCue(name, true, profile) == QVector<qint16>(60 * ms) + pcm);
+                CHECK(pcm.front() == 0 && pcm.back() == 0);
+                CHECK(std::any_of(pcm.cbegin(), pcm.cend(), [](qint16 v) { return std::abs(v) > 100; }));
+            }
+            CHECK(writeWave(dir.filePath(QString("printer-%1.wav").arg(profile + 1)), preview));
+            continue;
+        }
         int at = 0;
         for (const QString name : {"print", "cutter", "tear"}) {
             const auto pcm = synthesizeCue(name, false, profile);
@@ -91,9 +108,9 @@ int main(int argc, char **argv) {
         }
         CHECK(writeWave(dir.filePath(QString("printer-%1.wav").arg(profile + 1)), preview));
     }
-    for (const QString name : {"crumple", "plane", "stardust"}) {
+    for (const QString name : {"crumple", "plane", "stardust", "nailong"}) {
         const auto pcm = synthesizeCue(name, false);
-        CHECK(!pcm.isEmpty() && pcm.size() < cueSampleRate * 1.4);
+        CHECK(!pcm.isEmpty() && (name == "nailong" ? pcm.size() == 2080 * ms : pcm.size() < 1400 * ms));
         CHECK(std::any_of(pcm.cbegin(), pcm.cend(), [](qint16 sample) { return sample != 0; }));
         CHECK(writeWave(dir.filePath(name + ".wav"), pcm));
     }

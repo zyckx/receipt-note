@@ -420,8 +420,8 @@ void Printer::populate(QWidget *window) {
             QStringList sounds{"热敏走纸", "柔和胶辊", "精密伺服", "针式点阵", "磁带走带", "像素脉冲", "重型棘轮", "机械打字", "捧腹大笑"};
             sounds.prepend(label("跟随皮肤") + " · " + label(sounds.at(skin)));
             option("printerSound", "打印与切纸", QStringList{"auto"} + Model::printerSounds, sounds);
-            option("deleteEffect", "删除动画", {"shred", "crumple", "plane", "stardust"},
-                   {"碎纸机", "揉纸入桶", "纸飞机", "星尘消散"});
+            option("deleteEffect", "删除动画", {"shred", "crumple", "plane", "stardust", "nailong"},
+                   {"碎纸机", "揉纸入桶", "纸飞机", "星尘消散", "奶龙吃票"});
         }
         auto widthName = [this](QString size) {
             return QString("%1    %2 px").arg(size.toUpper()).arg(Paper::width(skin, size));

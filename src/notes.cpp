@@ -423,7 +423,7 @@ void NoteWindow::toolAction(const QString &key) {
 
 void NoteWindow::localCue(const QString &name) {
     if (owner->model->settings().value("sound").toBool())
-        audio.play(name);
+        audio.play(name, 0, role == Preview);
 }
 
 void NoteWindow::showTools(bool visible) {
@@ -510,7 +510,10 @@ void NoteWindow::animate(Motion kind) {
         else
             localCue(cue);
         if (deleteEffect != "shred") {
-            fx.setDuration(deleteEffect == "crumple" ? 1400 : deleteEffect == "plane" ? 1150 : 1000);
+            fx.setDuration(deleteEffect == "nailong" ? nailongEatMs
+                           : deleteEffect == "crumple" ? 1400
+                           : deleteEffect == "plane"   ? 1150
+                                                       : 1000);
             fx.setEasingCurve(QEasingCurve::Linear);
             fx.start();
             return;
@@ -637,6 +640,8 @@ void NoteWindow::paintEvent(QPaintEvent *) {
             drawCrumple(p, deletePaper, deleteRect, rect(), t);
         else if (deleteEffect == "plane")
             drawPaperPlane(p, deletePaper, deleteRect, rect(), t);
+        else if (deleteEffect == "nailong")
+            drawNailongEat(p, deletePaper, deleteRect, rect(), t);
         else
             drawStardust(p, deletePaper, deleteRect, t);
         if (role != Stack && t < .08) {
@@ -950,6 +955,7 @@ void Notes::setPrinter(QWidget *widget) {
 }
 
 void Notes::previewDeletion(QWidget *panel) {
+    stopSoundPreview();
     delete preview.data();
     auto *window = new NoteWindow(this, NoteWindow::Preview, 0, panel);
     preview = window;

@@ -17,7 +17,9 @@ set(sources src/model.cpp src/paper.cpp src/themes.h src/patterns.cpp src/illust
     src/notes.cpp src/paper.h src/disposal.cpp src/plane.cpp src/ui.cpp
     src/skin.cpp src/devices.cpp src/radio.cpp src/typewriter.cpp src/naiwa.cpp src/printer.cpp
     src/panels.cpp src/choice.cpp src/choice.h src/sound.cpp src/printersounds.cpp src/hotkey.cpp src/hotkey.h)
-set(laugh resources/naiwa/print.pcm resources/naiwa/cutter.pcm resources/naiwa/tear.pcm)
+set(laugh resources/naiwa/print.pcm resources/naiwa/cutter.pcm resources/naiwa/laughAgain.pcm
+          resources/naiwa/eat.pcm)
+file(GLOB poses CONFIGURE_DEPENDS resources/naiwa/frames/*.png)
 add_library(receipt_ui STATIC ${sources})
 qt_add_resources(receipt_ui laugh PREFIX "/" BASE resources FILES ${laugh})
 target_include_directories(receipt_ui PUBLIC src)
@@ -34,7 +36,7 @@ endforeach()
 add_custom_command(OUTPUT ${layers} COMMAND bake_skins "${designs}" DEPENDS bake_skins ${renders} VERBATIM)
 add_custom_target(skin_layers DEPENDS ${layers})
 file(GLOB_RECURSE assets CONFIGURE_DEPENDS resources/fonts/*.otf resources/fonts/*.txt)
-list(APPEND assets "${CMAKE_CURRENT_SOURCE_DIR}/resources/receipt.ico")
+list(APPEND assets "${CMAKE_CURRENT_SOURCE_DIR}/resources/receipt.ico" ${poses})
 function(add_receipt_target name)
     qt_add_executable(${name} ${ARGN})
     target_link_libraries(${name} PRIVATE receipt_ui Qt6::Network)

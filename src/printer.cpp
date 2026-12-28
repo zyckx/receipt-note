@@ -48,7 +48,7 @@ class Key : public QAbstractButton {
                 p.scale(-1, 1);
             }
             symbol(iconName, ink).paint(&p, rect().adjusted(6, 6, -6, -6));
-        } else {
+        } else if (objectName() != "laughAgain") {
             drawKey(p, faceRect, theme, slot, iconName, text(), isDown(), underMouse());
         }
         if (hasFocus() && testAttribute(Qt::WA_KeyboardFocusChange)) {
@@ -244,6 +244,7 @@ Printer::Printer(Model &state, QString file)
             dispatch("void");
     });
     key("cutter", [this] { cut(); });
+    key("laughAgain", [this] { printerCue("laughAgain"); });
     keys["cutter"]->installEventFilter(this);
     keys["cutter"]->setCursor(Qt::OpenHandCursor);
     rail->installEventFilter(this);
@@ -291,6 +292,10 @@ Printer::Printer(Model &state, QString file)
     connect(&driver, &QAnimationDriver::stopped, &pulse, &QTimer::stop);
     connect(&pulse, &QTimer::timeout, &driver, &QAnimationDriver::advance);
     driver.install();
+    laugh.setObjectName("laughMotion");
+    auto repaintPose = [this] { update(width() - 155, 0, 155, 230); };
+    connect(&laugh, &QVariantAnimation::valueChanged, this, repaintPose);
+    connect(&laugh, &QVariantAnimation::finished, this, repaintPose);
     frame.setObjectName("printerMotion");
     frame.setStartValue(0.);
     frame.setEndValue(1.);
@@ -306,8 +311,6 @@ Printer::Printer(Model &state, QString file)
                      : t < .86 ? step(-3, 2, (t - .70) / .16)
                                : step(2, 0, (t - .86) / .14));
         }
-        if (skin == Naiwa && (motion == Feed || motion == Sweep || motion == Drop))
-            update(0, 0, width(), SkinArt::canvasHeight);
         if (motion != Sweep && motion != Return)
             update(0, paperStart.y() - 12, width(), height() - paperStart.y() + 12);
     });
@@ -345,8 +348,24 @@ void Printer::cue(const QString &name) {
         audio.play(name);
 }
 void Printer::printerCue(const QString &name) {
-    if (model.settings().value("sound").toBool())
-        audio.play(name, model.printerSound());
+    if (skin == Naiwa && (name == "print" || name == "cutter" || name == "laughAgain")) {
+        // The three source clips are consecutive in the atlas. Paper motion has its own clock.
+        const int ms = name == "print" ? laughPrintMs : name == "laughAgain" ? laughAgainMs : laughCutMs;
+        laugh.stop();
+        if (name == "cutter") {
+            // Spring back through the fall during the silent tail.
+            laugh.setKeyValues({{0., 228}, {.90, 295}, {1., 255}});
+        } else {
+            const int first = name == "print" ? 0 : 120;
+            laugh.setKeyValues({{0., first}, {1., first + ms * 30 / 1000}});
+        }
+        laugh.setDuration(ms);
+        laugh.start();
+    }
+    const int profile = model.printerSound();
+    if (model.settings().value("sound").toBool() && (name != "laughAgain" || profile == Naiwa) &&
+        (name != "tear" || profile != Naiwa))
+        audio.play(name, profile);
 }
 void Printer::installTray() {
     tray.setIcon(QApplication::windowIcon());
@@ -437,8 +456,10 @@ void Printer::dispatch(QString type, QJsonObject args) {
         }
         if (args["key"] == "sound" && !args["value"].toBool())
             stopCues();
-        if (args["key"] == "skin")
+        if (args["key"] == "skin") {
+            laugh.stop();
             stopSoundPreview();
+        }
     }
     if (type == "cut" || type == "void") {
         entry->setReadOnly(false);
@@ -591,6 +612,8 @@ void Printer::layoutMachine() {
         cap(6, "power", "关闭打印机", "power");
         cap(5, "minus", "收起主机", "minus");
         cap(0, "settings", "设置", "settings");
+        if (skin == Naiwa)
+            button("laughAgain", "捧腹大笑", {w - 99, 52, 110, 160}, {});
         if (hasPaper) {
             cap(1, "archive", "收纳夹", "archive");
             cap(2, "edit", "编辑", "edit");
@@ -828,14 +851,11 @@ void Printer::paintEvent(QPaintEvent *) {
         p.drawLine(11, 42, 37, 42);
         return;
     }
-    if (skin == Naiwa && (motion == Feed || motion == Sweep || motion == Drop)) {
+    if (skin == Naiwa && laugh.state() == QAbstractAnimation::Running) {
         p.save();
         p.translate(12, 10);
-        const int beats = motion == Feed ? 6 : motion == Sweep ? 1 : 3;
-        const int elapsed = motion == Sweep ? qMin(frame.currentTime(), 150)
-                                            : frame.currentTime() * beats * 150 / frame.duration();
         drawDevice(p, skin, w, bodyColor(cachedBody, skinAt(skin).top),
-                   QString("No.%1").arg(cachedNumber, 3, 10, QLatin1Char('0')), elapsed);
+                   QString("No.%1").arg(cachedNumber, 3, 10, QLatin1Char('0')), laugh.currentValue().toInt());
         p.restore();
     } else
         p.drawPixmap(0, 0, housing);

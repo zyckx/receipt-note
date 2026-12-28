@@ -17,7 +17,8 @@ QColor bodyColor(const QString &body, QColor original = {});
 QPair<QColor, QColor> decorationColors(const QString &name);
 QFont face(int px, QFont::Weight weight = QFont::Normal, const QString &family = "Microsoft YaHei UI");
 QPixmap machine(int skin, int width, int serial, qreal dpr, const QString &body = "original");
-void drawDevice(QPainter &p, int skin, int width, const QColor &body, const QString &serial, int laughMs = -1);
+void drawDevice(QPainter &p, int skin, int width, const QColor &body, const QString &serial, int pose = 0);
+void drawNailongPose(QPainter &p, QRectF bounds, int pose);
 void drawKey(QPainter &p, QRectF r, int skin, int slot, const QString &icon, const QString &text, bool down,
              bool hover);
 void drawCutter(QPainter &p, QRectF r, int skin, bool down);

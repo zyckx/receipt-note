@@ -1,4 +1,5 @@
 #include "disposal.h"
+#include "ui.h"
 #include <QPainter>
 #include <QPainterPath>
 #include <cmath>
@@ -169,6 +170,140 @@ void drawCrumple(QPainter &p, const QPixmap &paper, const QRectF &rect, const QR
         p.restore();
     }
     bin(true);
+}
+
+void drawNailongEat(QPainter &p, const QPixmap &paper, const QRectF &rect, const QRectF &stage, qreal t) {
+    if (t == 0) {
+        p.drawPixmap(rect, paper, paper.rect());
+        return;
+    }
+    // Work in a fixed arena centred on the visible slip, even for a tall, scrolled stack.
+    const qreal k = qMin(1.32, qMin(stage.width() / 268, stage.height() / 236));
+    const QPointF origin = stage.center() - QPointF(134, 118) * k;
+    const auto enter = ease(t, .025, .19), exit = ease(t, .89, 1.);
+    const auto bite = ease(t, .27, .34) - ease(t, .35, .425);
+    const auto gulp = ease(t, .515, .58) - ease(t, .58, .655);
+    const auto laugh = ease(t, .625, .73) - ease(t, .82, .93);
+    const auto bob = laugh * std::sin(2 * pi * (t - .67) * 10);
+    const auto eaten = .48 * ease(t, .225, .34) + .52 * ease(t, .395, .54);
+    const int pose = qRound(8 * ease(t, .13, .215) - 2 * bite - 3 * gulp + 6 * laugh);
+    const auto hop = ease(t, .62, .79);
+    const auto scale = .61 * (.55 + .45 * enter - .53 * exit);
+    const qreal x = 193 + 19 * (1 - enter) - 10 * bite - 12 * gulp - 42 * hop;
+    const qreal y = 219 - 9 * std::sin(pi * enter) - 12 * std::sin(pi * hop) - 2 * bob;
+    const qreal sx = scale * (1 + .07 * bite + .10 * gulp - .025 * bob);
+    const qreal sy = scale * (1 - .055 * bite - .08 * gulp + .025 * bob);
+    p.save();
+    p.translate(origin);
+    p.scale(k, k);
+    p.setOpacity(enter * (1 - exit));
+    p.setPen(Qt::NoPen);
+    auto contact = [&](qreal dx, qreal dy, qreal width, int alpha) {
+        p.save();
+        p.translate(x + dx * sx, 219 + dy * sy);
+        p.scale(width * sx, width * sy * .2);
+        QRadialGradient shade(0, 0, 1);
+        shade.setColorAt(0, QColor(46, 25, 10, alpha));
+        shade.setColorAt(1, Qt::transparent);
+        p.setBrush(shade);
+        p.drawEllipse(QPointF(), 1., 1.);
+        p.restore();
+    };
+    contact(0, -6, 101, 73);
+    contact(-37, -20, 36, qRound(150 * ease(y, 207, 219)));
+    contact(39, -1, 33, qRound(150 * ease(y, 207, 219)));
+    drawNailongPose(p, {x - 151 * sx, y - 346 * sy, 288 * sx, 360 * sy}, pose);
+
+    // Jaw centres in the 288 x 360 source frames, from closed to wide open.
+    constexpr QPointF lips[] = {{110, 58}, {110, 58}, {115, 60}, {122, 71}, {122, 71},
+                                {130, 87}, {143, 99}, {152, 93}, {162, 83}};
+    const auto lip = lips[qMin(8, pose)];
+    const QPointF mouth(x + (lip.x() - 151) * sx, y + (lip.y() - 346) * sy);
+    if (eaten < 1) {
+        p.setOpacity(1);
+        const auto lift = ease(t, 0, .164), tuck = ease(t, .116, .226);
+        const auto start = (rect.topLeft() - origin) / k;
+        // Advance the source crop by each bite. The free end flutters as the leading edge narrows.
+        auto span = [&](qreal v) {
+            const qreal u = v - eaten;
+            const auto wide = ease(u, 0, .55);
+            const qreal curl = std::sin(8 * pi * t + 6 * u) * u;
+            const QPointF lead = QPointF(82, 45) * (1 - tuck) + mouth * tuck;
+            const QPointF spine = lead + QPointF(-113 * u - 20 * std::sin(pi * u) + curl * 7,
+                                                  132 * u - 24 * std::sin(pi * u) + curl * 9) * tuck +
+                                  QPointF(-10 * v, 134 * v) * (1 - tuck);
+            const QPointF center = (start + QPointF(.5 * rect.width(), v * rect.height()) / k) * (1 - lift) +
+                                   spine * lift;
+            const qreal width = (1 - lift) * rect.width() / k +
+                                lift * (101 * (1 - tuck) + (13 + 74 * wide - bite * 7) * tuck);
+            const auto axis = QPointF(1 - .26 * tuck, .085 + .48 * tuck + .1 * curl) * lift +
+                              QPointF(1, 0) * (1 - lift);
+            return QLineF(center - axis * (.5 * width), center + axis * (.5 * width));
+        };
+        constexpr int strips = 28;
+        const qreal step = (1 - eaten) / strips;
+        QLineF lines[strips + 1];
+        QPolygonF outline;
+        for (int i = 0; i <= strips; ++i) {
+            lines[i] = span(eaten + step * i);
+            outline << lines[i].p1();
+        }
+        for (int i = strips; i >= 0; --i)
+            outline << lines[i].p2();
+        for (int i = 1; i <= 4; ++i) {
+            p.setBrush(QColor(54, 32, 15, qRound(11 * lift)));
+            p.drawPolygon(outline.translated(i * .6, 1.6 * i));
+        }
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing, false);
+        for (int i = 0; i < strips; ++i) {
+            const auto &top = lines[i], &bottom = lines[i + 1];
+            QPolygonF corners{top.p1(), top.p2(), bottom.p2(), bottom.p1()};
+            QTransform projected;
+            if (QTransform::squareToQuad(corners, projected)) {
+                p.save();
+                p.setTransform(projected, true);
+                p.drawPixmap(QRectF(0, 0, 1, 1), paper,
+                             QRectF(0, (eaten + i * step) * paper.height(), paper.width(), step * paper.height()));
+                p.restore();
+                const qreal fold = std::cos(9 * i / qreal(strips) - 13 * t);
+                p.setBrush(QColor(76, 38, 14, qRound(tuck * (12 + 12 * fold + 82 * std::exp(-i * .38)))));
+                p.drawPolygon(corners);
+            }
+        }
+        p.restore();
+    }
+    // Crumbs arc out on contact, then two tiny highlights pop as he swallows.
+    for (qreal hit : {.34, .54}) {
+        const qreal a = progress(t, hit, hit + .135);
+        if (a <= 0 || a >= 1)
+            continue;
+        for (int i = 0; i < 6; ++i) {
+            p.save();
+            p.translate(173 - a * (24 + sample(i) * 64), 81 - a * (15 + 77 * sample(i + 23)) + 93 * a * a);
+            p.rotate(312 * a + 53 * i);
+            p.scale(1 - a, 1 - a);
+            p.setBrush(i % 2 ? QColor(0xffbe32) : QColor(0xfff4db));
+            p.setPen(QPen(QColor(133, 81, 18, 162), .7));
+            p.drawRect(QRectF(-3, -2, 6, 4));
+            p.restore();
+        }
+    }
+    for (int i : {-1, 1}) {
+        const auto a = progress(t, .63 + i * .028, .895 + i * .028);
+        const auto r = std::sin(pi * a) * (i == 1 ? 10 : 8);
+        if (r < .1)
+            continue;
+        p.save();
+        p.translate(x + i * (63 + 13 * a), 78 - 39 * a + i * 14);
+        p.scale(r, r);
+        p.setBrush(QColor(0xffdf59));
+        p.setPen(QPen(QColor(0xb87c23), .1));
+        p.drawPolygon(QPolygonF{{0, -1.45}, {.28, -.26}, {1, 0}, {.28, .26}, {0, 1.45},
+                                {-.28, .26}, {-1, 0}, {-.28, -.26}});
+        p.restore();
+    }
+    p.restore();
 }
 
 void drawStardust(QPainter &p, const QPixmap &paper, const QRectF &rect, qreal t) {

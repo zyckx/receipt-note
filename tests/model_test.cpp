@@ -66,9 +66,9 @@ int main() {
     CHECK(print("新票") && set("size", "l") && !set("size", "xl"));
     CHECK(set("date", true) && m.pending().value("date").toBool() && !m.note(1).value("date").toBool());
     CHECK(m.pending().value("size") == "l" && m.note(1).value("size") == "s");
-    for (const auto effect : {"shred", "plane", "stardust", "crumple"})
+    for (const auto effect : {"shred", "plane", "stardust", "crumple", "nailong"})
         CHECK(set("deleteEffect", effect) && m.settings().value("deleteEffect") == effect);
-    CHECK(!set("deleteEffect", "unknown") && m.settings().value("deleteEffect") == "crumple");
+    CHECK(!set("deleteEffect", "unknown") && m.settings().value("deleteEffect") == "nailong");
     CHECK(!m.pending().contains("deleteEffect") && !m.note(1).contains("deleteEffect"));
     CHECK(!set("skin", -1) && !set("skin", skinCount) && !set("skin", "1"));
     const auto pending = m.pending(), first = m.note(1);

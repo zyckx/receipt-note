@@ -47,7 +47,7 @@ class Printer : public QWidget {
     QAnimationDriver driver;
     enum Motion { Idle, Feed, Sweep, Drop, Return, RetractEdit, RetractVoid };
     Motion motion = Idle;
-    QVariantAnimation frame{this};
+    QVariantAnimation frame{this}, laugh{this};
     int skin = -1, w = 334, travel = 0, sweepDelay = 0, scroll = 0, maxScroll = 0;
     qreal from = 0, cutX = 0, startX = 0;
     int cachedNumber = 0;

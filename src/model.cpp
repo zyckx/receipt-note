@@ -52,7 +52,7 @@ bool validSetting(const QString &key, const QJsonValue &value) {
     if (key == "language")
         return QJsonArray{"zh-CN", "zh-TW", "en", "ja"}.contains(value);
     if (key == "deleteEffect")
-        return QJsonArray{"shred", "crumple", "plane", "stardust"}.contains(value);
+        return QJsonArray{"shred", "crumple", "plane", "stardust", "nailong"}.contains(value);
     if (key == "printerSound")
         return value == "auto" || Model::printerSounds.contains(value.toString());
     if (key == "body")

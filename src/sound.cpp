@@ -1,4 +1,5 @@
 #include "sound.h"
+#include "skinart.h"
 
 #include <QRandomGenerator>
 #include <QThreadPool>
@@ -70,16 +71,23 @@ int cueDelayFrames(const QString &name, bool cold, qint64 elapsedNs) {
 
 QVector<qint16> synthesizeCue(const QString &name, bool cold, int profile) {
     const int lead = cueDelayFrames(name, cold);
+    if (name == "nailong")
+        return QVector<qint16>(lead) + renderPrinterSound(Naiwa, "eat");
     if (name == "printerPreview") {
         QVector<qint16> pcm(lead);
         pcm += renderPrinterSound(profile, "print");
+        if (profile == Naiwa)
+            return pcm + renderPrinterSound(profile, "cutter");
         pcm.resize(lead + 930 * perMs);
         pcm += renderPrinterSound(profile, "cutter");
         pcm.resize(lead + 1280 * perMs);
         pcm += renderPrinterSound(profile, "tear");
         return pcm;
     }
-    if (profile && (name == "print" || name == "cutter" || name == "tear"))
+    if (profile == Naiwa && name == "tear")
+        return {}; // The cut clip includes the falling paper.
+    if (profile && (name == "print" || name == "cutter" || name == "tear" ||
+                    (profile == Naiwa && name == "laughAgain")))
         return QVector<qint16>(lead) + renderPrinterSound(profile, name);
     QRandomGenerator random(QRandomGenerator::global()->generate());
     auto noise = [&] { return random.generateDouble() * 2 - 1; };
@@ -188,7 +196,7 @@ struct Voice {
 
 struct Player {
     std::list<Voice> voices; // waveOut keeps pointers to each buffer and its header until completion.
-    std::optional<Voice> preview;
+    std::optional<Voice> preview, laugh;
     QTimer cleanup;
     QThreadPool output;
 
@@ -202,16 +210,24 @@ struct Player {
 
     void clear() {
         preview.reset();
+        laugh.reset();
         voices.clear();
     }
 
-    void play(const QString &name, bool cold, const QElapsedTimer &trigger, int profile) {
-        if (name == "printerPreview") {
+    void play(const QString &name, bool cold, const QElapsedTimer &trigger, int profile, bool isPreview) {
+        if (isPreview) {
+            laugh.reset();
             preview.emplace().play(name, cold, trigger, profile);
             return;
         }
-        if (name == "print" || name == "cutter")
+        if (name == "print" || name == "cutter" || name == "laughAgain") {
             preview.reset();
+            laugh.reset();
+            if (profile == Naiwa) {
+                laugh.emplace().play(name, cold, trigger, profile);
+                return;
+            }
+        }
         auto voice = std::find_if(voices.begin(), voices.end(),
                                   [](const Voice &v) { return v.header.dwFlags & WHDR_DONE; });
         if (voice == voices.end())
@@ -227,7 +243,7 @@ Player &player() {
 }
 } // namespace
 
-void CueContext::play(const QString &name, int profile) {
+void CueContext::play(const QString &name, int profile, bool preview) {
     QElapsedTimer trigger;
     trigger.start();
     auto &p = player();
@@ -240,8 +256,12 @@ void CueContext::play(const QString &name, int profile) {
             return;
         last.insert(name, start);
     }
-    p.output.start([&p, name, cold, trigger, profile] { p.play(name, cold, trigger, profile); });
-    p.cleanup.start(2000);
+    p.output.start([&p, name, cold, trigger, profile, preview] {
+        p.play(name, cold, trigger, profile, preview || name == "printerPreview");
+    });
+    // A short UI cue must not shorten the lifetime of an in-flight laugh or its preview.
+    const int hold = profile == Naiwa ? laughPrintMs + laughCutMs : name == "nailong" ? nailongEatMs : 0;
+    p.cleanup.start(qMax(p.cleanup.remainingTime(), hold + 2000));
 }
 
 void stopSoundPreview() {

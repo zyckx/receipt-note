@@ -274,7 +274,7 @@ static int checkChoices(Model &model, const QString &file) {
     CHECK(click(panel, "skin-3") && model.state == before);
     QTest::qWait(100);
     QList<QImage> previews;
-    for (const QString effect : {"crumple", "plane", "stardust", "shred"}) {
+    for (const QString effect : {"crumple", "plane", "stardust", "nailong", "shred"}) {
         CHECK(pick(effect, "deleteEffect") == 0 && model.settings()["deleteEffect"] == effect);
         auto *preview = visibleWindow("deletePreview");
         CHECK(preview && preview->parentWidget() == panel &&
@@ -609,7 +609,7 @@ static int checkMotion(Model &model, const QString &file, const QString &sample,
     CHECK(model.desktop().isEmpty() && !visibleWindow("note-1"));
 
     int crumpleDuration = 0;
-    for (const QString effect : {"crumple", "plane", "stardust"}) {
+    for (const QString effect : {"crumple", "plane", "stardust", "nailong"}) {
         p.dispatch("setting", {{"key", "deleteEffect"}, {"value", effect}});
         CHECK(model.apply("print", {{"text", sample}}));
         p.dispatch("cut");
@@ -627,7 +627,16 @@ static int checkMotion(Model &model, const QString &file, const QString &sample,
         paper->setCurrentTime(duration / 2);
         const QImage frame = note->grab().toImage();
         CHECK(!frame.isNull() && !midpoints.contains(frame));
-        if (effect == "crumple") {
+        if (effect == "nailong") {
+            CHECK(duration == 2080);
+            paper->setCurrentTime(510);
+            const auto firstBite = note->grab().toImage();
+            CHECK(firstBite != frame);
+            paper->setCurrentTime(1530);
+            CHECK(note->grab().toImage() != frame && !model.note(1).isEmpty());
+            paper->setCurrentTime(duration / 2);
+        }
+        if (effect == "crumple" || effect == "nailong") {
             p.dispatch("setting", {{"key", "deleteEffect"}, {"value", "shred"}});
             CHECK(note->grab().toImage() == frame);
         }
@@ -683,12 +692,15 @@ static int checkMotion(Model &model, const QString &file, const QString &sample,
         return 0;
     };
     CHECK(deleteStack(540, 350, "") == 0);
-    p.dispatch("setting", {{"key", "deleteEffect"}, {"value", "crumple"}});
-    for (int i = 0; i < 2; ++i) {
-        CHECK(model.apply("print", {{"text", sample}}));
-        p.dispatch("cut");
+    for (const QString effect : {"crumple", "nailong"}) {
+        p.dispatch("setting", {{"key", "deleteEffect"}, {"value", effect}});
+        for (int i = 0; i < 2; ++i) {
+            CHECK(model.apply("print", {{"text", sample}}));
+            p.dispatch("cut");
+        }
+        const auto duration = effect == "crumple" ? crumpleDuration : 2080;
+        CHECK(deleteStack(duration, duration / 2, "-" + effect) == 0);
     }
-    CHECK(deleteStack(crumpleDuration, crumpleDuration / 2, "-crumple") == 0);
     return 0;
 }
 
@@ -803,26 +815,46 @@ static int checkSkinActions(Model model, const QString &file, const QString &sam
     printer.openPrinter();
     auto *entry = printer.findChild<QPlainTextEdit *>("entry");
     auto *fx = printer.findChild<QVariantAnimation *>("printerMotion");
-    CHECK(entry && fx);
+    auto *laugh = printer.findChild<QVariantAnimation *>("laughMotion");
+    CHECK(entry && fx && laugh);
     auto finish = [&] { fx->setCurrentTime(fx->duration()); };
     for (int skin = Radio; skin < skinCount; ++skin) {
         printer.dispatch("setting", {{"key", "skin"}, {"value", skin}});
         const int id = model.state["next"].toInt();
         entry->setPlainText(sample);
-        CHECK(click(&printer, "print") && model.pending()["text"] == sample);
+        const QRect actor(printer.width() - 123, 10, 121, 209);
+        const auto still = printer.grab(actor).toImage();
         if (skin == Naiwa) {
-            const QRect face(0, 0, printer.width(), 88);
-            const auto still = printer.grab(face).toImage();
-            fx->setCurrentTime(75);
-            CHECK(printer.grab(face).toImage() != still);
+            for (int i = 0; i < 30; ++i)
+                CHECK(QImage(QString(":/naiwa/frames/%1.png").arg(i)).hasAlphaChannel());
+            auto *belly = button(&printer, "laughAgain");
+            CHECK(belly && !belly->geometry().intersects(entry->geometry()));
+            CHECK(click(&printer, "laughAgain") && laugh->duration() == laughAgainMs);
+            laugh->setCurrentTime(1820);
+            CHECK(printer.grab(actor).toImage() != still);
+            CHECK(printer.grab().save(screens.filePath("naiwa-again.png")));
+            CHECK(model.pending().isEmpty() && entry->toPlainText() == sample);
+        }
+        CHECK(click(&printer, "print") && model.pending()["text"] == sample);
+        finish();
+        if (skin == Naiwa) {
+            CHECK(laugh->duration() == laughPrintMs && laugh->state() == QAbstractAnimation::Running);
+            CHECK(button(&printer, "cutter")->isEnabled());
+            laugh->setCurrentTime(1400);
+            CHECK(printer.grab(actor).toImage() != still);
             CHECK(printer.grab().save(screens.filePath("naiwa-laugh.png")));
-            finish();
-            CHECK(printer.grab(face).toImage() == still);
-        } else
-            finish();
+        }
         CHECK(click(&printer, "cutNow"));
         finish(); // Sweep
         finish(); // Drop
+        if (skin == Naiwa) {
+            CHECK(laugh->duration() == laughCutMs);
+            laugh->setCurrentTime(2180);
+            CHECK(printer.grab(actor).toImage() != still);
+            CHECK(printer.grab().save(screens.filePath("naiwa-fall.png")));
+            laugh->setCurrentTime(laugh->duration());
+            CHECK(printer.grab(actor).toImage() == still);
+        }
         const auto note = model.note(id);
         CHECK(model.pending().isEmpty() && model.state["next"] == id + 1 && note["id"] == id);
         auto *window = visibleWindow(QString("note-%1").arg(id));

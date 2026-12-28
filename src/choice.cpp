@@ -345,6 +345,17 @@ void Choice::drawValue(QPainter &p, QRectF box, int row) const {
             p.drawPolygon(QPolygonF{{-8, -1}, {8, -8}, {2, 8}, {-1, 2}});
             p.setPen(QPen(look.accent, 1.5, Qt::SolidLine, Qt::RoundCap));
             p.drawLine(-1, 2, 6, -6);
+        } else if (id == "nailong") {
+            const auto &dragon = skinAt(Naiwa);
+            p.setPen(QPen(dragon.ink, 1., Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.setBrush(dragon.top);
+            p.drawEllipse(QRectF(-5, -8, 13, 15));
+            p.setBrush(dragon.ink);
+            p.drawEllipse(QPointF(.5, -4), 1.1, 1.1);
+            p.drawPolygon(QPolygonF{{-5, -1}, {4, 0}, {-2, 5}});
+            p.setBrush(dragon.display);
+            p.drawPolygon(QPolygonF{{-9, 2}, {-3, 0}, {0, 2}, {-7, 7}});
+            p.drawLine(-6, 3, -4, 2);
         } else {
             p.drawLine(5, -8, 5, -3);
             p.drawLine(QPointF(2.5, -5.5), QPointF(7.5, -5.5));
