@@ -40,6 +40,8 @@ int main() {
     CHECK(!print("  ") && print(QString(601, u'票')));
     CHECK(m.pending().value("text").toString().size() == 600);
     CHECK(!print("again") && m.pending().value("id").isNull() && m.apply("void"));
+    const QString boundary(599, u'票');
+    CHECK(print(boundary + "🧾") && m.pending()["text"] == boundary && m.apply("void"));
     CHECK(m.state.value("next") == 1);
     CHECK(print("- [x] 一\n( ) 二\n三\n\n* [X] 四\n✓ 五"));
     CHECK(Model::toText(m.pending().value("lines").toArray()) == "☑ 一\n○ 二\n三\n\n☑ 四\n☑ 五");
@@ -48,6 +50,11 @@ int main() {
     CHECK(formatted == QJsonObject{{"text", "◉ 一\n○ 二\n三"}, {"start", 0}, {"end", 7}});
     CHECK(Model::formatSelection("甲\n乙", 0, 0, "number") ==
           QJsonObject{{"text", "1. 甲\n乙"}, {"start", 4}, {"end", 4}});
+    const QString tasks = "- [x] 整理\n* [ ] 取件\n3.14 元\n4. 核对";
+    CHECK(Model::formatSelection(tasks, 0, tasks.size(), "circle")["text"] ==
+          "◉ 整理\n○ 取件\n○ 3.14 元\n○ 核对");
+    CHECK(Model::formatSelection(tasks, 0, tasks.size(), "none")["text"] ==
+          "整理\n取件\n3.14 元\n核对");
     CHECK(cut() && !cut() && m.state.value("next") == 2);
     CHECK(!m.apply("toggle", {{"id", 1}, {"index", 2}}));
     CHECK(m.apply("toggle", {{"id", 1}, {"index", 1}}));

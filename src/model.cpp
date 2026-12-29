@@ -192,7 +192,7 @@ QString Model::toText(const QJsonArray &lines) {
 }
 
 QJsonObject Model::formatSelection(const QString &text, int start, int end, const QString &kind) {
-    static const QRegularExpression prefix(R"(^\s*(?:\[[ xX]\]|\([ xX]\)|[□☐☑○◉✓•—★◆]|[0-9]+\.)\s*)",
+    static const QRegularExpression prefix(R"(^\s*(?:[•—★◆]|[0-9]+\.(?![0-9]))\s*)",
                                            QRegularExpression::UseUnicodePropertiesOption);
     static const QHash<QString, QString> symbols{
         {"bullet", "• "}, {"dash", "— "}, {"star", "★ "}, {"diamond", "◆ "}};
@@ -204,12 +204,17 @@ QJsonObject Model::formatSelection(const QString &text, int start, int end, cons
         stop = int(text.size());
     auto lines = text.mid(first, stop - first).split('\n');
     for (int i = 0; i < lines.size(); ++i) {
+        const auto item = parseLine(lines[i]);
+        const auto check = item.value("check");
         auto marker = symbols.value(kind);
         if (kind == "square" || kind == "circle")
-            marker = checkPrefix(kind == "circle", parseLine(lines[i]).value("check").toBool());
+            marker = checkPrefix(kind == "circle", check.toBool());
         else if (kind == "number")
             marker = QString::number(i + 1) + ". ";
-        lines[i].remove(prefix);
+        if (check.isBool())
+            lines[i] = item.value("text").toString();
+        else
+            lines[i].remove(prefix);
         lines[i].prepend(marker);
     }
     const auto out = lines.join('\n');
@@ -396,8 +401,8 @@ bool Model::apply(const QString &type, const QJsonObject &args) {
                 return false;
             p["editing"] = false;
         } else {
-            if (type == "print")
-                text.truncate(600);
+            if (type == "print" && text.size() > 600)
+                text.truncate(text.at(599).isHighSurrogate() ? 599 : 600);
             p = appearance(settings());
             p["id"] = QJsonValue::Null;
             p["created"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
