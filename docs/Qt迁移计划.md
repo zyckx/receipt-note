@@ -20,7 +20,7 @@
 | `src/app` | 单实例唤醒、托盘、窗口生命周期、状态变更通知和 QSaveFile 保存 | [窗口与交互](窗口与交互.md) |
 | `src/ui` | 打印机、散票、票堆、抽出窗、两种设置面板与收纳夹。散票和抽出票共用票面绘制 | [界面与字体](界面与字体.md) |
 | `src/audio` | 用 C++ 生成短 PCM，Windows 共享模式音频流叠加播放 | [动效与声音](动效与声音.md) |
-| `resources`、`tests` | 内嵌字体、对应许可和图标，Qt Test 复用原版逻辑样例 | [字体探针](../build/font-probe/results-otf.txt) · [参考测试](../tools/verify.cjs) |
+| `resources`、`tests` | 内嵌字体、对应许可和图标，Qt Test 复用原版逻辑样例 | 字体探针（`build/font-probe/results-otf.txt`） · [参考测试](../tools/verify.cjs) |
 
 一个 QApplication 管理所有顶层窗。模型发出变化通知，窗口只刷新相关内容。打印机主体用 QPainter，输入使用透明背景的 QPlainTextEdit 保留输入法、选区、剪贴板与撤销。渲染器需要保持图标、文本与可点击范围一致，支持键盘焦点。票面用 QTextLayout 测量换行，再绘制勾选框、删除线、纸缘与阴影。静态渐变和纹理可按尺寸、主题及屏幕缩放缓存。
 
@@ -48,4 +48,4 @@
 
 ## 下一轮可直接使用的开发任务
 
-在本目录用 MSVC x64、CMake、Qt 6.12.1 Widgets 建立可运行的透明窗口原型。先完成 S 档默认机身、中文输入、纸槽和两张独立散票。用相同四行样例对照 [默认机身](../output/playwright/01-default.png)、[待切纸](../output/playwright/03-printed.png) 和 [散票](../output/playwright/05-note.png)。在 Windows 上检查透明点击、非激活显示、置顶及输入法。保存截图和测量结果，保留原版文件及用户存档不变。
+在本目录用 MSVC x64、CMake、Qt 6.12.1 Widgets 建立可运行的透明窗口原型。先完成 S 档默认机身、中文输入、纸槽和两张独立散票。用相同四行样例对照 默认机身（`output/playwright/01-default.png`）、待切纸（`output/playwright/03-printed.png`） 和 散票（`output/playwright/05-note.png`）。在 Windows 上检查透明点击、非激活显示、置顶及输入法。保存截图和测量结果，保留原版文件及用户存档不变。
