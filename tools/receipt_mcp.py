@@ -9,11 +9,16 @@ import sys
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--exe", type=Path, default=Path(__file__).resolve().parents[1] / "dist" / "ReceiptNote.exe")
+    parser.add_argument("--exe", type=Path, help="Path to the ReceiptNote.exe that owns your local notes")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--memo", metavar="TEXT")
     source.add_argument("--memo-stdin", action="store_true")
     args = parser.parse_args()
+    if args.exe is None:
+        root = Path(__file__).resolve().parents[1]
+        # An existing portable install owns its own data folder. Never switch it to a new build.
+        installed = root / "dist" / "ReceiptNote.exe"
+        args.exe = installed if installed.is_file() else root / "build" / "native" / "ReceiptNote.exe"
 
     def create_memo(text: str) -> dict[str, int | bool]:
         """将文字保存为一张桌面小票备忘录，支持多行文字和清单，返回新小票的票号。"""

@@ -16,7 +16,9 @@ if (!(Test-Path -LiteralPath $source)) {
     tar.exe -xf $archive -C $root
     if ($LASTEXITCODE) { throw 'Qt source extraction failed' }
 }
-$vs = 'C:\Program Files\Microsoft Visual Studio\18\Professional'
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 Microsoft.VisualStudio.Component.VC.CMake.Project -property installationPath
+if (!$vs) { throw 'Install Visual Studio with MSVC x64 and CMake tools.' }
 & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation -NoLogo
 $cmakeDir = "$vs\Common7\IDE\CommonExtensions\Microsoft\CMake"
 $env:Path = "$cmakeDir\CMake\bin;$cmakeDir\Ninja;$env:Path"

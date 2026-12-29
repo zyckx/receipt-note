@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -70,6 +71,16 @@ class Mock {
         asyncio.run(check_mcp(exe))
         calls = [path.read_bytes() for path in sorted(work.glob("*.bin"))]
         assert calls == [TEXT.encode(), TEXT.encode(), b"", TEXT.encode(), b""]
+        # Test the same script layout a fresh clone and a portable install use.
+        bridge = work / "tools" / BRIDGE.name
+        bridge.parent.mkdir()
+        shutil.copyfile(BRIDGE, bridge)
+        for folder in ("build/native", "dist"):
+            location = work / folder
+            location.mkdir(parents=True)
+            shutil.copyfile(exe, location / exe.name)
+            subprocess.run([sys.executable, "-S", bridge, "--memo", TEXT], check=True, capture_output=True)
+            assert (location / "0.bin").read_bytes() == TEXT.encode()
     print("CLI and MCP checks passed.")
 
 
