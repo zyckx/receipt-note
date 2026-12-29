@@ -149,6 +149,12 @@ static int checkLocales(Model &model, const QString &file, const QDir &screens) 
         auto *settings = visibleWindow("settings-panel");
         CHECK(settings && settings->windowTitle() == label("设置"));
         QTest::qWait(70);
+        if (settings->height() == 800) {
+            auto *area = settings->findChild<QScrollArea *>("content");
+            CHECK(area && area->verticalScrollBar()->maximum() == 0 && !area->verticalScrollBar()->isVisible());
+            auto *last = button(area->widget(), "alwaysOnTop");
+            CHECK(last && last->geometry().bottom() < area->viewport()->height());
+        }
         CHECK(save(settings, "settings"));
         settings->close();
         printer.panel("archive");

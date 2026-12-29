@@ -231,7 +231,7 @@ void Printer::populate(QWidget *window) {
     auto *content = new QFrame;
     content->setObjectName("body");
     auto *list = new QVBoxLayout(content);
-    list->setSpacing(6);
+    list->setSpacing(global ? 4 : 6);
     list->setContentsMargins(2, 5, 5, 3);
     auto push = [&](QHBoxLayout *box, QString name, auto fn) {
         auto *button = new QPushButton(label(name));
@@ -472,7 +472,9 @@ void Printer::populate(QWidget *window) {
         option("barcode", "显示条形码");
         option("alwaysOnTop", "始终置顶");
     }
-    list->addStretch();
+    // Let the settings rows share spare space and contract before scrolling.
+    if (!global)
+        list->addStretch();
     scroll->setWidget(content);
     scroll->verticalScrollBar()->setValue(offset);
 }
